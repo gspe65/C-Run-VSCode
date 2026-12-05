@@ -191,8 +191,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           versione=$(node -p "require('./package.json').version")
-          # Le versioni 0.0.x sono di prova: pre-release, e il titolo lo dice.
-          if [[ "$versione" == 0.0.* ]]; then
+          # Le versioni 0.0.x, e quelle con l'ultima cifra diversa da 0 prima della 1.0.0 (0.1.1, 0.1.2…), sono di prova:
+          # pre-release, e il titolo lo dice.
+          if [[ "$versione" == 0.0.* || ( "$versione" == 0.* && "$versione" != *.0 ) ]]; then
             gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --title "C-Run $versione (versione di prova)" --notes-file "$RUNNER_TEMP/testo-della-release.md" "pacchetto/${{ needs.costruzione.outputs.nome }}"
           else
             gh release create "$GITHUB_REF_NAME" --verify-tag --title "C-Run $versione" --notes-file "$RUNNER_TEMP/testo-della-release.md" "pacchetto/${{ needs.costruzione.outputs.nome }}"

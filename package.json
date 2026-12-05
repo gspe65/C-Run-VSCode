@@ -1,8 +1,8 @@
 {
   "name": "C-Run",
   "displayName": "C: compila, esegui, passo passo",
-  "description": "Compila ed esegue con un clic il programma C del file aperto, o lo segue passo passo.",
-  "version": "0.1.0",
+  "description": "Compila ed esegue con F5 il programma C del file aperto; con un punto d'arresto si ferma lì.",
+  "version": "0.1.1",
   "publisher": "gilan65",
   "license": "MIT",
   "private": true,
@@ -13,12 +13,16 @@
   "contributes": {
     "commands": [
       { "command": "c-run.compilaEdEsegui", "title": "Compila ed esegui", "category": "C", "icon": "$(play)" },
-      { "command": "c-run.passoPasso", "title": "Passo passo", "category": "C", "icon": "$(bug)" }
+      { "command": "c-run.eseguiSenzaFermarti", "title": "Esegui senza fermarti", "category": "C" }
+    ],
+    "keybindings": [
+      { "command": "c-run.compilaEdEsegui", "key": "f5", "when": "c-run.fileCVisibile && !inDebugMode && (editorLangId == c || !editorTextFocus)" },
+      { "command": "c-run.eseguiSenzaFermarti", "key": "ctrl+f5", "when": "c-run.fileCVisibile && !inDebugMode && (editorLangId == c || !editorTextFocus)" }
     ],
     "menus": {
       "commandPalette": [
         { "command": "c-run.compilaEdEsegui", "when": "editorLangId == c" },
-        { "command": "c-run.passoPasso", "when": "editorLangId == c" }
+        { "command": "c-run.eseguiSenzaFermarti", "when": "editorLangId == c" }
       ]
     },
     "configuration": {
@@ -27,7 +31,12 @@
         "c-run.compilatore": {
           "type": "string",
           "default": "",
-          "description": "Il compilatore per un file senza Makefile e per il passo passo. Vuoto: clang, se no gcc, se no cc."
+          "description": "Il compilatore per un file senza Makefile e per il passo passo. Vuoto: clang, se no gcc, se no cc; se quello scelto così non compila il programma e gcc sì, gcc."
+        },
+        "c-run.gdb": {
+          "type": "string",
+          "default": "gdb",
+          "description": "Su Windows, il gdb con cui fermarsi nei programmi compilati con gcc (MSYS2 o Cygwin), con l'estensione «C/C++ GDB». Un nome nel PATH o un percorso."
         }
       }
     }

@@ -1,10 +1,11 @@
 // Gira dentro l'editor: fa ciò che fa lo studente e scrive che cosa ha visto. Non giudica nulla: i confronti stanno in
 // `prova.ts`. Il testo del terminale si legge come lo vede lo studente: selezionato tutto e copiato.
 //
-// I passi: il progetto col Makefile; il file da solo con l'ingresso 21; un errore messo apposta; il passo passo con un
-// punto d'arresto e l'ingresso; il passo passo senza punti d'arresto; di nuovo nel terminale riusato; trenta avvisi del
-// compilatore; un documento C senza nome; un file C accanto a una pagina. Lo stato delle voci della barra lo dà il comando
-// c-run.statoDellaBarra.
+// I passi: il progetto col Makefile; il file da solo con l'ingresso 21; un errore messo apposta; F5 con un punto d'arresto e
+// l'ingresso (il passo passo); F5 senza punti d'arresto e Ctrl+F5 col punto (nessun debugger); di nuovo F5 col punto, nel
+// terminale riusato; trenta avvisi del compilatore; un documento C senza nome; un file C accanto a una pagina. Lo stato delle
+// voci della barra lo dà il comando c-run.statoDellaBarra. I comandi si chiamano per nome: le scorciatoie F5 e Ctrl+F5 le
+// guarda prova.ts nel manifesto.
 
 const { existsSync, readFileSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
@@ -126,7 +127,7 @@ exports.run = async () => {
   let sessione;
   const s1 = vscode.debug.onDidStartDebugSession((s) => (sessione = s));
   const fine1 = new Promise((r) => vscode.debug.onDidTerminateDebugSession(r));
-  const partito = await vscode.commands.executeCommand("c-run.passoPasso");
+  const partito = await vscode.commands.executeCommand("c-run.compilaEdEsegui");
   const t0 = Date.now();
   await attendi(() => aperti.some((t) => t.creationOptions?.name !== NOME), 45000);
   const msAlTerminale = Date.now() - t0;
@@ -148,17 +149,28 @@ exports.run = async () => {
   s1.dispose();
   salva();
 
-  // 5. Il passo passo senza punti d'arresto: si ferma sulla prima riga di main, prima di leggere.
+  // 5. F5 senza punti d'arresto: nessun debugger, il programma nel terminale «Programma C». Poi Ctrl+F5 col punto d'arresto
+  // sulla riga 8: nessun debugger, e il programma non si ferma.
   vscode.debug.removeBreakpoints(vscode.debug.breakpoints);
   await apri("leggi", "leggi.c");
-  eventi.length = 0;
-  messaggi.length = 0;
   sessione = undefined;
   const s2 = vscode.debug.onDidStartDebugSession((s) => (sessione = s));
-  await vscode.commands.executeCommand("c-run.passoPasso");
-  esiti.inizio = { fermo: await attendi(() => eventi.some((e) => e.evento === "stopped"), 30000) };
-  if (esiti.inizio.fermo && sessione) Object.assign(esiti.inizio, await fermoSu(sessione));
-  esiti.inizio.messaggi = [...messaggi];
+  await vscode.commands.executeCommand("c-run.compilaEdEsegui");
+  await attendi(async () => (await testoDel(programmaC())).includes("Scrivi un numero"), 30000);
+  programmaC()?.sendText("21", true);
+  await attendi(async () => (await testoDel(programmaC())).includes("(finito:"), 15000);
+  esiti.inizio = { sessione: sessione !== undefined, testo: await testoDel(programmaC()) };
+  salva();
+  const leggi5 = await apri("leggi", "leggi.c");
+  vscode.debug.addBreakpoints([new vscode.SourceBreakpoint(new vscode.Location(leggi5.document.uri, new vscode.Position(7, 0)))]);
+  eventi.length = 0;
+  sessione = undefined;
+  await vscode.commands.executeCommand("c-run.eseguiSenzaFermarti");
+  await attendi(async () => (await testoDel(programmaC())).includes("Scrivi un numero"), 30000);
+  programmaC()?.sendText("21", true);
+  await attendi(async () => (await testoDel(programmaC())).includes("(finito:"), 15000);
+  esiti.senzaFermarti = { sessione: sessione !== undefined, fermo: eventi.some((e) => e.evento === "stopped"), testo: await testoDel(programmaC()) };
+  vscode.debug.removeBreakpoints(vscode.debug.breakpoints);
   if (vscode.debug.activeDebugSession) await vscode.debug.stopDebugging();
   s2.dispose();
   await pausa(1000);
@@ -177,7 +189,7 @@ exports.run = async () => {
   aperti.length = 0;
   sessione = undefined;
   const s3 = vscode.debug.onDidStartDebugSession((s) => (sessione = s));
-  await vscode.commands.executeCommand("c-run.passoPasso");
+  await vscode.commands.executeCommand("c-run.compilaEdEsegui");
   await attendi(() => eventi.some((e) => e.evento === "process"), 45000);
   await pausa(2000);
   await vscode.commands.executeCommand("type", { text: "x" });
