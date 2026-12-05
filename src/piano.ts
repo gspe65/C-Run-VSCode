@@ -115,15 +115,24 @@ export const conBarreInAvanti = (p: string) => p.replace(/\\/g, "/");
  *  manda lì ingresso e uscita del programma (`set inferior-tty`). Senza, il programma di gcc scriverebbe nella console di
  *  debug e non leggerebbe dalla tastiera. I percorsi stanno nel comando fra apici singoli, con le barre in avanti: le variabili
  *  d'ambiente del terminale a `script` non arrivano (misurato con MSYS2: vuote nella sua shell). */
-export function comandoDelTerminaleDelGdb(a: { script: string; motore: string; scrittore: string; fileDelleRighe: string; fileDelDispositivo: string }): { shellPath: string; shellArgs: string[] } {
+export function comandoDelTerminaleDelGdb(a: { script: string; motore: string; scrittore: string; fileDelleRighe: string; fileDelDispositivo: string; pidDellEditor: number }): { shellPath: string; shellArgs: string[] } {
   const q = (p: string) => `'${conBarreInAvanti(p).replace(/'/g, "'\\''")}'`;
+  // Chi tiene aperta la pseudo-console resta finché vive il processo dell'editor che l'ha chiesta (il PID di Windows, che
+  // `ps -W` di MSYS2 e Cygwin elenca nella quarta colonna): i programmi di MSYS2 non escono quando l'editor chiude il
+  // terminale (misurato: script, sh e sleep vivi dopo la chiusura della finestra). Senza `ps -W`, il sonno di prima.
+  const resta = `if ps -W >/dev/null 2>&1; then while ps -W | awk -v p=${Math.trunc(a.pidDellEditor)} '$4==p{f=1} END{exit !f}'; do sleep 3; done; else exec sleep 2147483647; fi`;
   return {
     shellPath: a.script,
     // `| cat`: un programma di Windows che scrive su una pseudo-console di MSYS2 viene ricodificato (misurato: «…» diventava
     // due segni a caso); attraverso cat, che è di MSYS2, i byte UTF-8 arrivano come sono.
-    shellArgs: ["-qfc", `ELECTRON_RUN_AS_NODE=1 ${q(a.motore)} ${q(a.scrittore)} testa ${q(a.fileDelleRighe)} | cat; tty > ${q(a.fileDelDispositivo)}; exec sleep 2147483647`, "/dev/null"],
+    shellArgs: ["-qfc", `ELECTRON_RUN_AS_NODE=1 ${q(a.motore)} ${q(a.scrittore)} testa ${q(a.fileDelleRighe)} | cat; tty > ${q(a.fileDelDispositivo)}; ${resta}`, "/dev/null"],
   };
 }
+
+/** Il comando che chiude l'albero dei processi del terminale del gdb, dalla radice (`script`): i programmi di MSYS2 e Cygwin
+ *  non escono quando l'editor chiude il terminale (misurato: `script`, `sh` e `sleep` vivi dopo la chiusura della finestra),
+ *  quindi l'estensione li chiude per PID, coi figli. */
+export const comandoPerChiudereLAlbero = (pid: number): [string, string[]] => ["taskkill", ["/T", "/F", "/PID", String(pid)]];
 
 /** La configurazione del passo passo col gdb (estensione «C/C++ GDB», tipo `gdb`): il programma, la cartella, quale gdb
  *  usare, e dove vanno ingresso e uscita del programma: il dispositivo del terminale, o, senza, una console a parte. */

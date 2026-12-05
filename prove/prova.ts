@@ -34,7 +34,7 @@ const { values: opzioni } = parseArgs({
 /** I denominatori, dichiarati prima della corsa: le chiamate a `prova` senza editor, e quelle in più con l'editor. */
 const PROVE_SENZA_EDITOR = 25;
 const PROVE_DELL_EDITOR = 26;
-const TEST_ATTESI = 23;
+const TEST_ATTESI = 24;
 /** Le icone col triangolo di esecuzione, per famiglie di codicon: la riproduzione (`play`, `play-circle`), l'esecuzione (`run`,
  *  `run-all`, `run-above`…), l'avvio, la continuazione e il riavvio del debug, il triangolo col bug (`debug-alt`), l'esecuzione
  *  dei notebook e delle prove, i triangoli a destra e a sinistra; anche con un modificatore (`~spin`). Un'icona nuova di una
