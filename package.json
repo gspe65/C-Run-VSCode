@@ -2,7 +2,7 @@
   "name": "C-Run",
   "displayName": "C: compila, esegui, passo passo",
   "description": "Compila ed esegue con F5 il programma C del file aperto; con un punto d'arresto si ferma lì.",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "publisher": "gilan65",
   "license": "MIT",
   "private": true,

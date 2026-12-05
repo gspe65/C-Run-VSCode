@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { comandoDelTerminaleDelGdb, compilatoreDiRipiego, configurazioneDelGdb, debuggerPer, usaFork } from "../src/piano";
+import { comandoDelTerminaleDelGdb, comandoPerChiudereLAlbero, compilatoreDiRipiego, configurazioneDelGdb, debuggerPer, usaFork } from "../src/piano";
 import { comandoDelTerminale, LIMITE_DELLA_RIGA_DI_CMD, MANCA_IL_COMPILATORE, MANCA_MAKE, mancaLEstensioneDelDebug, nomeDelProgramma, PASSO_PASSO_SENZA_TERMINALE, pianoDiCompilazione, programmaNato, righeDellaCompilazione, righeNonScritte, rigaDelPassoPassoImpossibile, rigaDelRifiuto, scegliCompilatore, scriviLeRighe, segnalazioniDi, terminaleNonAperto, togliLeRighe } from "../src/piano";
 
 const uscita = (nome: string) => readFileSync(join(import.meta.dir, "casi", "uscite", nome), "utf8");
@@ -250,14 +250,18 @@ test("fork nel testo: la chiamata sì, una parola che la contiene o un commento 
 test("il terminale del gdb: script con i percorsi fra apici singoli e le barre in avanti, l'apostrofo protetto", () => {
   // La lettera del disco si compone qui: scritta, sarebbe un percorso assoluto nel sorgente dell'estensione.
   const d = String.fromCharCode(81) + ":";
-  const c = comandoDelTerminaleDelGdb({ script: `${d}\\m\\script.exe`, motore: `${d}\\Un  editor\\VSCodium.exe`, scrittore: `${d}\\e\\terminale.cjs`, fileDelleRighe: `${d}\\t\\c-run-1\\righe.json`, fileDelDispositivo: `${d}\\Dati\\L'altra\\t\\tty` });
+  const c = comandoDelTerminaleDelGdb({ script: `${d}\\m\\script.exe`, motore: `${d}\\Un  editor\\VSCodium.exe`, scrittore: `${d}\\e\\terminale.cjs`, fileDelleRighe: `${d}\\t\\c-run-1\\righe.json`, fileDelDispositivo: `${d}\\Dati\\L'altra\\t\\tty`, pidDellEditor: 4242 });
   expect(c.shellPath).toBe(`${d}\\m\\script.exe`);
   expect(c.shellArgs[0]).toBe("-qfc");
   expect(c.shellArgs[2]).toBe("/dev/null");
-  expect(c.shellArgs[1]).toBe(`ELECTRON_RUN_AS_NODE=1 '${d}/Un  editor/VSCodium.exe' '${d}/e/terminale.cjs' testa '${d}/t/c-run-1/righe.json' | cat; tty > '${d}/Dati/L'\\''altra/t/tty'; exec sleep 2147483647`);
+  expect(c.shellArgs[1]).toBe(`ELECTRON_RUN_AS_NODE=1 '${d}/Un  editor/VSCodium.exe' '${d}/e/terminale.cjs' testa '${d}/t/c-run-1/righe.json' | cat; tty > '${d}/Dati/L'\\''altra/t/tty'; if ps -W >/dev/null 2>&1; then while ps -W | awk -v p=4242 '$4==p{f=1} END{exit !f}'; do sleep 3; done; else exec sleep 2147483647; fi`);
   // Controllo: sh legge l'apostrofo protetto come una sola parola (la forma '...'\''...' è quella di POSIX).
   const sh = spawnSync("sh", ["-c", `printf '%s' '${d}/Dati/L'\\''altra/t/tty'`], { encoding: "utf8" });
   if (sh.status === 0) expect(sh.stdout).toBe(`${d}/Dati/L'altra/t/tty`);
+});
+
+test("l'albero del terminale del gdb si chiude per PID, coi figli e senza chiedere", () => {
+  expect(comandoPerChiudereLAlbero(4242)).toEqual(["taskkill", ["/T", "/F", "/PID", "4242"]]);
 });
 
 test("la configurazione del gdb: il dispositivo del terminale, o una console a parte", () => {

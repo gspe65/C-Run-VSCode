@@ -2,12 +2,12 @@
 // senza fermarsi (Ctrl+F5), la scritta nella barra di stato, il pannello «Problemi», il terminale «Programma C» e l'avvio del
 // passo passo. La logica sta in piano.ts.
 
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, extname, join } from "node:path";
 import * as vscode from "vscode";
-import { comandoDelTerminale, comandoDelTerminaleDelGdb, compilatoreDiRipiego, configurazioneDelGdb, debuggerPer, MANCA_IL_COMPILATORE, MANCA_MAKE, mancaLEstensioneDelDebug, mancaLEstensioneDelGdb, PASSO_PASSO_SENZA_TERMINALE, pianoDiCompilazione, programmaNato, RIGA_DEL_FIGLIO, RIGA_DEL_PUNTO_D_ARRESTO, rigaDelRipiego, righeDellaCompilazione, righeNonScritte, rigaDelPassoPassoImpossibile, rigaDelRifiuto, scegliCompilatore, scriviLeRighe, segnalazioniDi, terminaleNonAperto, togliLeRighe, TTY_NON_ARRIVATO, usaFork, type Piano, type Riga, type Segnalazione } from "./piano";
+import { comandoDelTerminale, comandoDelTerminaleDelGdb, comandoPerChiudereLAlbero, compilatoreDiRipiego, configurazioneDelGdb, debuggerPer, MANCA_IL_COMPILATORE, MANCA_MAKE, mancaLEstensioneDelDebug, mancaLEstensioneDelGdb, PASSO_PASSO_SENZA_TERMINALE, pianoDiCompilazione, programmaNato, RIGA_DEL_FIGLIO, RIGA_DEL_PUNTO_D_ARRESTO, rigaDelRipiego, righeDellaCompilazione, righeNonScritte, rigaDelPassoPassoImpossibile, rigaDelRifiuto, scegliCompilatore, scriviLeRighe, segnalazioniDi, terminaleNonAperto, togliLeRighe, TTY_NON_ARRIVATO, usaFork, type Piano, type Riga, type Segnalazione } from "./piano";
 
 const NOME_DEL_TERMINALE = "Programma C";
 const ESTENSIONE_DEL_DEBUG = "llvm-vs-code-extensions.lldb-dap";
@@ -59,7 +59,7 @@ function mostraNelPannello(segnalazioni: Segnalazione[], fonte: string): void {
  *  starebbero (comandoDelTerminale in piano.ts). L'icona è quella del terminale, non un triangolo: il solo triangolo di
  *  esecuzione è «Compila ed esegui», nella barra di stato. */
 function apriIlTerminale(righe: Riga[], cartella: string, programma: string | undefined, prendeIlFuoco: boolean): void {
-  terminale?.dispose();
+  chiudiIlTerminale();
   const tutte = programma === undefined ? righe : [...righe, { testo: `Eseguo ${programma} (se legge qualcosa, scrivilo qui e premi Invio):` }];
   // Il file è nuovo a ogni esecuzione; se il terminale non lo legge (non parte, o si chiude prima), lo toglie la sua chiusura.
   const scritte = scriviLeRighe(tutte, tmpdir());
@@ -76,7 +76,7 @@ function apriIlTerminale(righe: Riga[], cartella: string, programma: string | un
     programma: programma === undefined ? undefined : join(cartella, programma),
   });
   try {
-    terminale = vscode.window.createTerminal({ name: NOME_DEL_TERMINALE, ...comando, cwd: cartella, iconPath: new vscode.ThemeIcon(ICONA_DEL_TERMINALE) });
+    terminale = vscode.window.createTerminal({ name: NOME_DEL_TERMINALE, ...comando, cwd: cartella, iconPath: new vscode.ThemeIcon(ICONA_DEL_TERMINALE), isTransient: true });
   } catch (e) {
     togliLeRighe(scritte.file);
     terminale = undefined;
@@ -85,6 +85,32 @@ function apriIlTerminale(righe: Riga[], cartella: string, programma: string | un
   }
   righeDelTerminale.set(terminale, scritte.file);
   terminale.show(!prendeIlFuoco);
+}
+
+/** I terminali «Programma C» del gdb (Windows) col PID della loro radice (`script`): i programmi di MSYS2 e Cygwin non escono
+ *  quando l'editor chiude il terminale, quindi l'albero si chiude per PID (comandoPerChiudereLAlbero). */
+const alberi = new Map<vscode.Terminal, number>();
+
+/** Chiude l'albero dei processi di un terminale del gdb, se ce n'è uno: in modo sincrono quando l'estensione si spegne. */
+function chiudiLAlbero(t: vscode.Terminal, sincrono = false): void {
+  const pid = alberi.get(t);
+  alberi.delete(t);
+  if (pid === undefined || process.platform !== "win32") return;
+  const [comando, argomenti] = comandoPerChiudereLAlbero(pid);
+  try {
+    if (sincrono) spawnSync(comando, argomenti, { stdio: "ignore", windowsHide: true, timeout: 5000 });
+    else spawn(comando, argomenti, { stdio: "ignore", windowsHide: true }).on("error", () => {});
+  } catch {
+    // Già chiuso.
+  }
+}
+
+/** Il terminale «Programma C» si rifà a ogni avvio: quello di prima si chiude, col suo albero. */
+function chiudiIlTerminale(): void {
+  if (terminale === undefined) return;
+  chiudiLAlbero(terminale);
+  terminale.dispose();
+  terminale = undefined;
 }
 /** Il file delle righe di ciascun terminale «Programma C», da togliere quando il terminale si chiude. */
 const righeDelTerminale = new Map<vscode.Terminal, string>();
@@ -294,7 +320,7 @@ async function passoPassoColGdb(doc: vscode.TextDocument, c: { piano: Piano; pro
 /** Il terminale «Programma C» per il gdb: scrive le righe, poi il nome della sua pseudo-console in un file, e resta fermo. Il
  *  dispositivo, o nulla se non arriva entro 10 secondi. */
 async function terminaleDelGdb(righe: Riga[], cartella: string, script: string): Promise<string | undefined> {
-  terminale?.dispose();
+  chiudiIlTerminale();
   const scritte = scriviLeRighe([...righe, { testo: "Eseguo il programma: si ferma sui punti d'arresto (se legge qualcosa, scrivilo qui e premi Invio):" }], tmpdir());
   if ("errore" in scritte) {
     void vscode.window.showErrorMessage(righeNonScritte(scritte.errore, tmpdir()));
@@ -302,9 +328,9 @@ async function terminaleDelGdb(righe: Riga[], cartella: string, script: string):
   }
   // Fuori dalla cartella delle righe: lo scrittore la toglie appena le ha scritte.
   const file = join(tmpdir(), `c-run-tty-${process.pid}-${Date.now()}`);
-  const comando = comandoDelTerminaleDelGdb({ script, motore: process.execPath, scrittore: join(cartellaDellEstensione, "dist", "terminale.cjs"), fileDelleRighe: scritte.file, fileDelDispositivo: file });
+  const comando = comandoDelTerminaleDelGdb({ script, motore: process.execPath, scrittore: join(cartellaDellEstensione, "dist", "terminale.cjs"), fileDelleRighe: scritte.file, fileDelDispositivo: file, pidDellEditor: process.pid });
   try {
-    terminale = vscode.window.createTerminal({ name: NOME_DEL_TERMINALE, ...comando, cwd: cartella, iconPath: new vscode.ThemeIcon(ICONA_DEL_TERMINALE) });
+    terminale = vscode.window.createTerminal({ name: NOME_DEL_TERMINALE, ...comando, cwd: cartella, iconPath: new vscode.ThemeIcon(ICONA_DEL_TERMINALE), isTransient: true });
   } catch (e) {
     togliLeRighe(scritte.file);
     terminale = undefined;
@@ -312,6 +338,10 @@ async function terminaleDelGdb(righe: Riga[], cartella: string, script: string):
     return undefined;
   }
   righeDelTerminale.set(terminale, scritte.file);
+  const questo = terminale;
+  void Promise.resolve(questo.processId).then((pid) => {
+    if (pid !== undefined) alberi.set(questo, pid);
+  });
   terminale.show(false);
   for (let i = 0; i < 100; i++) {
     if (existsSync(file)) {
@@ -341,6 +371,8 @@ async function terminaleDelPassoPasso(cartella: string): Promise<string | undefi
     shellPath: "/bin/sh",
     shellArgs: ["-c", 'printf "\\033]0;Passo passo\\007"; tty > "$0"; exec sleep 2147483647', file],
     cwd: cartella,
+    // Non si ripristina alla riapertura dell'editor: rilancerebbe il comando.
+    isTransient: true,
     // Il bug, non il triangolo col bug: durante il passo passo il triangolo è «Continua» della barra del debug.
     iconPath: new vscode.ThemeIcon("bug"),
   });
@@ -430,6 +462,7 @@ export function activate(context: vscode.ExtensionContext): void {
       },
     }),
     vscode.window.onDidCloseTerminal((t) => {
+      chiudiLAlbero(t);
       if (t === terminale) terminale = undefined;
       const file = righeDelTerminale.get(t);
       if (file !== undefined) {
@@ -446,6 +479,8 @@ export function activate(context: vscode.ExtensionContext): void {
 }
 
 export function deactivate(): void {
+  // L'editor si chiude: gli alberi dei terminali del gdb non escono da soli.
+  for (const t of [...alberi.keys()]) chiudiLAlbero(t, true);
   for (const file of righeDelTerminale.values()) togliLeRighe(file);
   righeDelTerminale.clear();
 }
