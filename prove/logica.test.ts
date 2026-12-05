@@ -6,6 +6,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { comandoDelTerminaleDelGdb, compilatoreDiRipiego, configurazioneDelGdb, debuggerPer, usaFork } from "../src/piano";
 import { comandoDelTerminale, LIMITE_DELLA_RIGA_DI_CMD, MANCA_IL_COMPILATORE, MANCA_MAKE, mancaLEstensioneDelDebug, nomeDelProgramma, PASSO_PASSO_SENZA_TERMINALE, pianoDiCompilazione, programmaNato, righeDellaCompilazione, righeNonScritte, rigaDelPassoPassoImpossibile, rigaDelRifiuto, scegliCompilatore, scriviLeRighe, segnalazioniDi, terminaleNonAperto, togliLeRighe } from "../src/piano";
 
 const uscita = (nome: string) => readFileSync(join(import.meta.dir, "casi", "uscite", nome), "utf8");
@@ -79,14 +80,14 @@ test("la riga del rifiuto: uno, più d'uno, in un altro file, nessuna riga", () 
 });
 
 test("il passo passo impossibile col compilatore del debugger: la frase nomina il compilatore e il rimedio", () => {
-  expect(rigaDelPassoPassoImpossibile("clang")).toBe("Questo programma si compila e si esegue con «Compila ed esegui», ma non con clang, che serve al passo passo: usa funzioni che clang qui non ha. Gli errori di clang sono in «Problemi». Questa estensione non può seguirlo passo passo: serve un debugger per gcc, come gdb.");
+  expect(rigaDelPassoPassoImpossibile("clang")).toBe("Questo programma si compila e si esegue senza fermarsi (Ctrl+F5), ma non con clang, che serve per fermarsi sui punti d'arresto: usa funzioni che clang qui non ha. Gli errori di clang sono in «Problemi». Per fermarsi serve gcc con il suo debugger, gdb.");
 });
 
 test("le frasi di quando manca uno strumento o un terminale dicono che cosa fare", () => {
   expect(MANCA_MAKE).toContain("il programma non parte. Installa make");
   expect(MANCA_IL_COMPILATORE).toContain("«c-run.compilatore»");
   expect(mancaLEstensioneDelDebug("x.y")).toBe("Per andare passo passo serve l'estensione «LLDB DAP» (x.y): installala dal pannello Estensioni.");
-  expect(PASSO_PASSO_SENZA_TERMINALE).toBe("Il terminale «Passo passo» non si è aperto, quindi il passo passo non parte. Riprova con «Passo passo» nella barra in basso; se non si apre ancora, chiudi e riapri l'editor.");
+  expect(PASSO_PASSO_SENZA_TERMINALE).toBe("Il terminale «Passo passo» non si è aperto, quindi il passo passo non parte. Riprova con F5; se non si apre ancora, chiudi e riapri l'editor.");
   expect(terminaleNonAperto("x")).toBe("Il terminale «Programma C» non si è aperto (x): il programma non parte. Riprova; se non si apre ancora, chiudi e riapri l'editor.");
   expect(righeNonScritte("x", "y")).toBe("Il file temporaneo per il terminale non si scrive (x): il programma non parte. Controlla che la cartella temporanea del sistema (y) esista e che si possa scrivere.");
 });
@@ -219,4 +220,48 @@ test("le righe del terminale: la descrizione, il comando in grigio, l'uscita del
   const p = pianoDiCompilazione({ file: join("una  cartella", "leggi.c"), haMakefile: false, sistema: "linux", compilatore: "clang", perPassoPasso: false });
   const r = righeDellaCompilazione(p, "riga uno\r\n\r\nriga due\n");
   expect(r).toEqual([{ testo: "Compilo leggi.c con clang…" }, { testo: "  clang -std=c11 -Wall -Wextra -g -O0 leggi.c -o leggi", grigio: true }, { testo: "riga uno" }, { testo: "riga due" }]);
+});
+
+test("il ripiego: gcc se c'è e non è già lui, mai se il compilatore è scritto nelle impostazioni", () => {
+  expect(compilatoreDiRipiego("", "clang", () => true)).toBe("gcc");
+  expect(compilatoreDiRipiego("", "clang", () => false)).toBeUndefined();
+  expect(compilatoreDiRipiego("", "gcc", () => true)).toBeUndefined();
+  expect(compilatoreDiRipiego("", join("C:", "msys64", "usr", "bin", "gcc.exe"), () => true)).toBeUndefined();
+  expect(compilatoreDiRipiego("clang", "clang", () => true)).toBeUndefined();
+  expect(compilatoreDiRipiego("", undefined, () => true)).toBeUndefined();
+});
+
+test("il debugger: gdb per gcc solo su Windows, se no lldb-dap", () => {
+  expect(debuggerPer("gcc", "win32")).toBe("gdb");
+  expect(debuggerPer("gcc.exe", "win32")).toBe("gdb");
+  expect(debuggerPer("clang", "win32")).toBe("lldb-dap");
+  expect(debuggerPer(undefined, "win32")).toBe("lldb-dap");
+  expect(debuggerPer("gcc", "linux")).toBe("lldb-dap");
+  expect(debuggerPer("gcc", "darwin")).toBe("lldb-dap");
+});
+
+test("fork nel testo: la chiamata sì, una parola che la contiene o un commento senza parentesi no", () => {
+  expect(usaFork("pid_t p = fork();")).toBe(true);
+  expect(usaFork("p = vfork ( );")).toBe(true);
+  expect(usaFork("/* la fork crea un processo */ int forkato(void);")).toBe(false);
+  expect(usaFork("int main(void) { return 0; }")).toBe(false);
+});
+
+test("il terminale del gdb: script con i percorsi fra apici singoli e le barre in avanti, l'apostrofo protetto", () => {
+  // La lettera del disco si compone qui: scritta, sarebbe un percorso assoluto nel sorgente dell'estensione.
+  const d = String.fromCharCode(81) + ":";
+  const c = comandoDelTerminaleDelGdb({ script: `${d}\\m\\script.exe`, motore: `${d}\\Un  editor\\VSCodium.exe`, scrittore: `${d}\\e\\terminale.cjs`, fileDelleRighe: `${d}\\t\\c-run-1\\righe.json`, fileDelDispositivo: `${d}\\Dati\\L'altra\\t\\tty` });
+  expect(c.shellPath).toBe(`${d}\\m\\script.exe`);
+  expect(c.shellArgs[0]).toBe("-qfc");
+  expect(c.shellArgs[2]).toBe("/dev/null");
+  expect(c.shellArgs[1]).toBe(`ELECTRON_RUN_AS_NODE=1 '${d}/Un  editor/VSCodium.exe' '${d}/e/terminale.cjs' testa '${d}/t/c-run-1/righe.json' | cat; tty > '${d}/Dati/L'\\''altra/t/tty'; exec sleep 2147483647`);
+  // Controllo: sh legge l'apostrofo protetto come una sola parola (la forma '...'\''...' è quella di POSIX).
+  const sh = spawnSync("sh", ["-c", `printf '%s' '${d}/Dati/L'\\''altra/t/tty'`], { encoding: "utf8" });
+  if (sh.status === 0) expect(sh.stdout).toBe(`${d}/Dati/L'altra/t/tty`);
+});
+
+test("la configurazione del gdb: il dispositivo del terminale, o una console a parte", () => {
+  const con = configurazioneDelGdb({ programma: join("c", "fork.exe"), cartella: "c", gdb: "gdb-ponte", dispositivo: "/dev/pty3" });
+  expect(con).toEqual({ type: "gdb", request: "launch", name: "Passo passo", program: join("c", "fork.exe"), cwd: "c", gdb: "gdb-ponte", initCommands: ["set inferior-tty /dev/pty3"], internalConsoleOptions: "neverOpen" });
+  expect(configurazioneDelGdb({ programma: "p", cartella: "c", gdb: "gdb", dispositivo: undefined }).initCommands).toEqual(["set new-console on"]);
 });

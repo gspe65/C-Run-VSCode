@@ -1,25 +1,34 @@
-// Il collegamento con l'editor: i due comandi, la scritta nella barra di stato, il pannello «Problemi», il terminale
-// «Programma C» e l'avvio del passo passo. La logica sta in piano.ts.
+// Il collegamento con l'editor: il comando «Compila ed esegui» (F5: si ferma sui punti d'arresto, se ce ne sono) e quello
+// senza fermarsi (Ctrl+F5), la scritta nella barra di stato, il pannello «Problemi», il terminale «Programma C» e l'avvio del
+// passo passo. La logica sta in piano.ts.
 
 import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, delimiter, join } from "node:path";
+import { basename, delimiter, dirname, extname, join } from "node:path";
 import * as vscode from "vscode";
-import { comandoDelTerminale, MANCA_IL_COMPILATORE, MANCA_MAKE, mancaLEstensioneDelDebug, PASSO_PASSO_SENZA_TERMINALE, pianoDiCompilazione, programmaNato, righeDellaCompilazione, righeNonScritte, rigaDelPassoPassoImpossibile, rigaDelRifiuto, scegliCompilatore, scriviLeRighe, segnalazioniDi, terminaleNonAperto, togliLeRighe, type Piano, type Riga, type Segnalazione } from "./piano";
+import { comandoDelTerminale, comandoDelTerminaleDelGdb, compilatoreDiRipiego, configurazioneDelGdb, debuggerPer, MANCA_IL_COMPILATORE, MANCA_MAKE, mancaLEstensioneDelDebug, mancaLEstensioneDelGdb, PASSO_PASSO_SENZA_TERMINALE, pianoDiCompilazione, programmaNato, RIGA_DEL_FIGLIO, RIGA_DEL_PUNTO_D_ARRESTO, rigaDelRipiego, righeDellaCompilazione, righeNonScritte, rigaDelPassoPassoImpossibile, rigaDelRifiuto, scegliCompilatore, scriviLeRighe, segnalazioniDi, terminaleNonAperto, togliLeRighe, TTY_NON_ARRIVATO, usaFork, type Piano, type Riga, type Segnalazione } from "./piano";
 
 const NOME_DEL_TERMINALE = "Programma C";
 const ESTENSIONE_DEL_DEBUG = "llvm-vs-code-extensions.lldb-dap";
+const ESTENSIONE_DEL_GDB = "eclipse-cdt.cdt-gdb-vscode";
+/** Il contesto delle scorciatoie: vero quando un file C del disco è visibile e i comandi della barra ci sono. */
+const CONTESTO = "c-run.fileCVisibile";
 
 let problemi: vscode.DiagnosticCollection;
 let terminale: vscode.Terminal | undefined;
 let cartellaDellEstensione: string;
 
-/** Un eseguibile nel PATH, come lo cercherebbe il sistema (su Windows con le estensioni di PATHEXT). */
-function esiste(nome: string): boolean {
+/** Un eseguibile nel PATH, come lo cercherebbe il sistema (su Windows con le estensioni di PATHEXT): il percorso intero. */
+function percorsoDi(nome: string): string | undefined {
   const estensioni = process.platform === "win32" ? (process.env.PATHEXT ?? ".EXE").split(";").filter((e) => e !== "") : [""];
-  return (process.env.PATH ?? "").split(delimiter).some((d) => d !== "" && estensioni.some((e) => existsSync(join(d, nome + e))));
+  for (const d of (process.env.PATH ?? "").split(delimiter)) {
+    if (d === "") continue;
+    for (const e of estensioni) if (existsSync(join(d, nome + e))) return join(d, nome + e);
+  }
+  return undefined;
 }
+const esiste = (nome: string): boolean => percorsoDi(nome) !== undefined;
 
 function compila(piano: Piano): Promise<{ uscita: number | null; testo: string; errore?: string }> {
   return new Promise((risolvi) => {
@@ -100,10 +109,27 @@ async function fileC(uri?: vscode.Uri): Promise<vscode.TextDocument | undefined>
   return doc;
 }
 
-/** Compila; se non riesce lo dice nel terminale e nel pannello e porta il cursore sul primo errore. */
-async function compilaIlFile(doc: vscode.TextDocument, perPassoPasso: boolean): Promise<{ piano: Piano; righe: Riga[]; programma: string } | undefined> {
+const haUnMakefile = (file: string): boolean => ["Makefile", "makefile", "GNUmakefile"].some((n) => existsSync(join(file, "..", n)));
+
+/** I file del programma: il file da solo, o, col Makefile, i sorgenti C della sua cartella. */
+function fileDelProgramma(file: string): string[] {
+  if (!haUnMakefile(file)) return [file];
+  const cartella = dirname(file);
+  return readdirSync(cartella).filter((n) => [".c", ".h"].includes(extname(n).toLowerCase())).map((n) => join(cartella, n));
+}
+
+/** Vero se nei file del programma c'è un punto d'arresto acceso: allora «Compila ed esegui» si ferma lì. */
+function conPuntiDArresto(file: string): boolean {
+  const nomi = new Set(fileDelProgramma(file).map((f) => f.toLowerCase()));
+  return vscode.debug.breakpoints.some((b) => b.enabled && b instanceof vscode.SourceBreakpoint && nomi.has(b.location.uri.fsPath.toLowerCase()));
+}
+
+/** Compila; se il compilatore scelto non ci riesce e gcc sì (su Windows: un programma che usa fork), compila con gcc; se non
+ *  riesce lo dice nel terminale e nel pannello e porta il cursore sul primo errore. `compilatore` è quello usato davvero
+ *  (indefinito quando il Makefile sceglie da sé). */
+async function compilaIlFile(doc: vscode.TextDocument, perPassoPasso: boolean): Promise<{ piano: Piano; righe: Riga[]; programma: string; compilatore: string | undefined } | undefined> {
   const file = doc.uri.fsPath;
-  const haMakefile = ["Makefile", "makefile", "GNUmakefile"].some((n) => existsSync(join(file, "..", n)));
+  const haMakefile = haUnMakefile(file);
   const scritto = vscode.workspace.getConfiguration("c-run", doc.uri).get<string>("compilatore", "");
   const compilatore = scegliCompilatore(scritto, esiste);
   const piano = pianoDiCompilazione({ file, haMakefile, sistema: process.platform, compilatore, perPassoPasso });
@@ -116,15 +142,32 @@ async function compilaIlFile(doc: vscode.TextDocument, perPassoPasso: boolean): 
     return undefined;
   }
   const inizio = Date.now() - 1000;
-  const esito = await compila(piano);
-  const segnalazioni = segnalazioniDi(esito.testo, piano.cartella);
-  mostraNelPannello(segnalazioni, piano.come === "makefile" ? "make" : (compilatore ?? "cc"));
-  const righe = righeDellaCompilazione(piano, esito.errore !== undefined ? `${esito.testo}\n${esito.errore}` : esito.testo);
+  let esito = await compila(piano);
+  let usato = piano;
+  let compilatoreUsato = piano.come === "makefile" && !perPassoPasso ? undefined : compilatore;
+  const righeDelRipiego: Riga[] = [];
+  // Il ripiego vale dove il compilatore lo sceglie l'estensione: il file da solo, o il Makefile del passo passo (CC=).
+  if (esito.uscita !== 0 && (piano.come === "file" || perPassoPasso)) {
+    const ripiego = compilatoreDiRipiego(scritto, compilatore, esiste);
+    if (ripiego !== undefined) {
+      const secondo = pianoDiCompilazione({ file, haMakefile, sistema: process.platform, compilatore: ripiego, perPassoPasso });
+      const esitoSecondo = await compila(secondo);
+      if (esitoSecondo.uscita === 0) {
+        righeDelRipiego.push({ testo: rigaDelRipiego(basename(compilatore!), ripiego) });
+        usato = secondo;
+        esito = esitoSecondo;
+        compilatoreUsato = ripiego;
+      }
+    }
+  }
+  const segnalazioni = segnalazioniDi(esito.testo, usato.cartella);
+  mostraNelPannello(segnalazioni, usato.come === "makefile" ? "make" : (compilatoreUsato ?? "cc"));
+  const righe = [...righeDelRipiego, ...righeDellaCompilazione(usato, esito.errore !== undefined ? `${esito.testo}\n${esito.errore}` : esito.testo)];
   if (esito.uscita !== 0) {
     // Per il passo passo: se il programma si compila nel modo normale, il difetto non è del programma ma del compilatore.
     const normale = perPassoPasso && compilatore !== undefined ? await compila(pianoDiCompilazione({ file, haMakefile, sistema: process.platform, compilatore, perPassoPasso: false })) : undefined;
     righe.push({ testo: "" }, { testo: normale?.uscita === 0 ? rigaDelPassoPassoImpossibile(basename(compilatore!)) : rigaDelRifiuto(segnalazioni, file) });
-    apriIlTerminale(righe, piano.cartella, undefined, false);
+    apriIlTerminale(righe, usato.cartella, undefined, false);
     const primo = segnalazioni.find((s) => s.gravita === "errore");
     if (primo !== undefined) {
       const ed = await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(primo.file), { preview: false });
@@ -135,43 +178,58 @@ async function compilaIlFile(doc: vscode.TextDocument, perPassoPasso: boolean): 
     await vscode.commands.executeCommand("workbench.actions.view.problems");
     return undefined;
   }
-  let programma = piano.programma;
+  let programma = usato.programma;
   if (programma === undefined) {
-    const voci = readdirSync(piano.cartella).flatMap((nome) => {
-      const s = statSync(join(piano.cartella, nome));
+    const voci = readdirSync(usato.cartella).flatMap((nome) => {
+      const s = statSync(join(usato.cartella, nome));
       return s.isFile() ? [{ nome, modificato: s.mtimeMs, eseguibile: (s.mode & 0o111) !== 0 && !/\.(o|a|so|sh|dylib)$/.test(nome) }] : [];
     });
     const scelta = programmaNato(voci, inizio, process.platform);
     if (scelta.programma === undefined) {
       righe.push({ testo: "" }, { testo: scelta.motivo ?? "" });
-      apriIlTerminale(righe, piano.cartella, undefined, false);
+      apriIlTerminale(righe, usato.cartella, undefined, false);
       return undefined;
     }
     programma = scelta.programma;
   }
-  return { piano, righe, programma };
+  return { piano: usato, righe, programma, compilatore: compilatoreUsato };
 }
 
-async function compilaEdEsegui(uri?: vscode.Uri): Promise<void> {
-  const doc = await fileC(uri);
-  if (doc === undefined) return;
+/** Compila ed esegue nel terminale «Programma C», senza fermarsi. */
+async function esegui(doc: vscode.TextDocument): Promise<void> {
   const c = await compilaIlFile(doc, false);
   if (c === undefined) return;
   apriIlTerminale(c.righe, c.piano.cartella, c.programma, true);
 }
 
-/** Vero se il debug è partito. */
-async function passoPasso(uri?: vscode.Uri): Promise<boolean> {
+/** F5 e il pulsante della barra: con un punto d'arresto nei file del programma si ferma lì, se no esegue e basta. Vero se è
+ *  partito il passo passo. */
+async function compilaEdEsegui(uri?: vscode.Uri): Promise<boolean> {
   const doc = await fileC(uri);
   if (doc === undefined) return false;
+  if (conPuntiDArresto(doc.uri.fsPath)) return passoPasso(doc);
+  await esegui(doc);
+  return false;
+}
+
+/** Ctrl+F5: compila ed esegue senza fermarsi, anche coi punti d'arresto. */
+async function eseguiSenzaFermarti(uri?: vscode.Uri): Promise<void> {
+  const doc = await fileC(uri);
+  if (doc !== undefined) await esegui(doc);
+}
+
+/** Vero se il debug è partito. Il programma si ferma sui punti d'arresto; il debugger dipende dal compilatore usato. */
+async function passoPasso(doc: vscode.TextDocument): Promise<boolean> {
+  const c = await compilaIlFile(doc, true);
+  if (c === undefined) return false;
+  if (debuggerPer(c.compilatore, process.platform) === "gdb") {
+    const conFork = fileDelProgramma(doc.uri.fsPath).some((f) => existsSync(f) && usaFork(readFileSync(f, "utf8")));
+    return passoPassoColGdb(doc, c, conFork ? [...c.righe, { testo: "" }, { testo: RIGA_DEL_FIGLIO }] : c.righe);
+  }
   if (vscode.extensions.getExtension(ESTENSIONE_DEL_DEBUG) === undefined) {
     void vscode.window.showErrorMessage(mancaLEstensioneDelDebug(ESTENSIONE_DEL_DEBUG));
     return false;
   }
-  const c = await compilaIlFile(doc, true);
-  if (c === undefined) return false;
-  // Senza punti d'arresto nel file, il programma si ferma sulla prima riga di main: se no correrebbe fino alla fine.
-  const conPunti = vscode.debug.breakpoints.some((b) => b.enabled && b instanceof vscode.SourceBreakpoint && b.location.uri.fsPath.toLowerCase() === doc.uri.fsPath.toLowerCase());
   // Il terminale del debugger prende il fuoco: lo studente scrive lì ciò che il programma legge, non nel file. Quando
   // l'editor lo riusa (dal secondo passo passo) non si apre di nuovo: lo rimette davanti l'evento «process» (in attivazione).
   const sub = vscode.window.onDidOpenTerminal((t) => {
@@ -186,7 +244,7 @@ async function passoPasso(uri?: vscode.Uri): Promise<boolean> {
   // «Passo passo», che dice il suo dispositivo. Altrove il terminale lo apre lldb-dap (`console` per le versioni nuove,
   // `runInTerminal` per quelle che non la conoscono).
   let comeSiCollega: Record<string, unknown> = { console: "integratedTerminal", runInTerminal: true };
-  const primaDellAvvio = conPunti ? [] : ["breakpoint set --name main --one-shot true"];
+  const primaDellAvvio: string[] = [];
   if (process.platform === "linux") {
     const dispositivo = await terminaleDelPassoPasso(c.piano.cartella);
     if (dispositivo === undefined) {
@@ -196,7 +254,7 @@ async function passoPasso(uri?: vscode.Uri): Promise<boolean> {
     // Misurato con lldb-dap 21: l'attributo `stdio` non collega il programma al terminale. Le impostazioni del bersaglio sì:
     // le legge il lancio che lldb fa da sé.
     comeSiCollega = { console: "internalConsole", stdio: [dispositivo, dispositivo, dispositivo] };
-    primaDellAvvio.unshift(`settings set target.input-path ${dispositivo}`, `settings set target.output-path ${dispositivo}`, `settings set target.error-path ${dispositivo}`);
+    primaDellAvvio.push(`settings set target.input-path ${dispositivo}`, `settings set target.output-path ${dispositivo}`, `settings set target.error-path ${dispositivo}`);
   }
   return vscode.debug.startDebugging(vscode.workspace.getWorkspaceFolder(doc.uri), {
     type: "lldb-dap",
@@ -211,8 +269,66 @@ async function passoPasso(uri?: vscode.Uri): Promise<boolean> {
   });
 }
 
+/** Il passo passo col gdb (su Windows, un programma di gcc): il terminale «Programma C» con la pseudo-console di `script`, se
+ *  c'è; se no il programma ha una console a parte, e il terminale lo dice. */
+async function passoPassoColGdb(doc: vscode.TextDocument, c: { piano: Piano; programma: string }, righe: Riga[]): Promise<boolean> {
+  if (vscode.extensions.getExtension(ESTENSIONE_DEL_GDB) === undefined) {
+    apriIlTerminale([...righe, { testo: "" }, { testo: mancaLEstensioneDelGdb(ESTENSIONE_DEL_GDB) }], c.piano.cartella, undefined, false);
+    return false;
+  }
+  const gdb = vscode.workspace.getConfiguration("c-run", doc.uri).get<string>("gdb", "gdb").trim() || "gdb";
+  const script = percorsoDi("script");
+  let dispositivo: string | undefined;
+  if (script !== undefined) {
+    dispositivo = await terminaleDelGdb(righe, c.piano.cartella, script);
+    if (dispositivo === undefined) {
+      void vscode.window.showErrorMessage(TTY_NON_ARRIVATO);
+      return false;
+    }
+  } else {
+    apriIlTerminale([...righe, { testo: "" }, { testo: "Il programma si apre in una finestra a parte: scrivi lì ciò che legge." }], c.piano.cartella, undefined, false);
+  }
+  return vscode.debug.startDebugging(vscode.workspace.getWorkspaceFolder(doc.uri), configurazioneDelGdb({ programma: join(c.piano.cartella, c.programma), cartella: c.piano.cartella, gdb, dispositivo }));
+}
+
+/** Il terminale «Programma C» per il gdb: scrive le righe, poi il nome della sua pseudo-console in un file, e resta fermo. Il
+ *  dispositivo, o nulla se non arriva entro 10 secondi. */
+async function terminaleDelGdb(righe: Riga[], cartella: string, script: string): Promise<string | undefined> {
+  terminale?.dispose();
+  const scritte = scriviLeRighe([...righe, { testo: "Eseguo il programma: si ferma sui punti d'arresto (se legge qualcosa, scrivilo qui e premi Invio):" }], tmpdir());
+  if ("errore" in scritte) {
+    void vscode.window.showErrorMessage(righeNonScritte(scritte.errore, tmpdir()));
+    return undefined;
+  }
+  // Fuori dalla cartella delle righe: lo scrittore la toglie appena le ha scritte.
+  const file = join(tmpdir(), `c-run-tty-${process.pid}-${Date.now()}`);
+  const comando = comandoDelTerminaleDelGdb({ script, motore: process.execPath, scrittore: join(cartellaDellEstensione, "dist", "terminale.cjs"), fileDelleRighe: scritte.file, fileDelDispositivo: file });
+  try {
+    terminale = vscode.window.createTerminal({ name: NOME_DEL_TERMINALE, ...comando, cwd: cartella, iconPath: new vscode.ThemeIcon(ICONA_DEL_TERMINALE) });
+  } catch (e) {
+    togliLeRighe(scritte.file);
+    terminale = undefined;
+    void vscode.window.showErrorMessage(terminaleNonAperto(e instanceof Error ? e.message : String(e)));
+    return undefined;
+  }
+  righeDelTerminale.set(terminale, scritte.file);
+  terminale.show(false);
+  for (let i = 0; i < 100; i++) {
+    if (existsSync(file)) {
+      const d = readFileSync(file, "utf8").trim();
+      if (d.startsWith("/dev/")) {
+        rmSync(file, { force: true });
+        return d;
+      }
+    }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  rmSync(file, { force: true });
+  return undefined;
+}
+
 let terminaleDelPasso: vscode.Terminal | undefined;
-/** Il terminale che l'editor apre (e poi riusa) per il programma del passo passo, fuori da Linux. */
+/** Il terminale che l'editor apre (e poi riusa) per il programma del passo passo con lldb, fuori da Linux. */
 let terminaleDelDebug: vscode.Terminal | undefined;
 
 /** Su Linux: il terminale «Passo passo», che scrive il nome del suo dispositivo in un file e poi resta fermo; il programma
@@ -245,56 +361,70 @@ async function terminaleDelPassoPasso(cartella: string): Promise<string | undefi
 export function activate(context: vscode.ExtensionContext): void {
   cartellaDellEstensione = context.extensionPath;
   problemi = vscode.languages.createDiagnosticCollection("c-run");
-  // Nella barra un solo triangolo, col nome del file su cui agisce. Durante una sessione di debug i due comandi spariscono:
-  // il triangolo che resta è «Continua» della barra del debug.
+  // Nella barra un solo triangolo, col nome del file su cui agisce, e accanto la riga che dice come ci si ferma su una riga.
+  // Durante una sessione di debug spariscono: il triangolo che resta è «Continua» della barra del debug.
   const esegui = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
-  const passo = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 99);
-  // Lo stato delle due voci, per le prove: l'editor non dice che cosa mostra la barra di stato.
+  const riga = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 99);
+  // Lo stato delle voci, per le prove: l'editor non dice che cosa mostra la barra di stato.
   let visibili = false;
   const aggiorna = () => {
     const doc = fileCVisibile();
     if (doc === undefined || vscode.debug.activeDebugSession !== undefined) {
       esegui.hide();
-      passo.hide();
+      riga.hide();
       visibili = false;
+      void vscode.commands.executeCommand("setContext", CONTESTO, false);
       return;
     }
     visibili = true;
     const nome = basename(doc.uri.fsPath);
     esegui.text = `$(play) Compila ed esegui ${nome}`;
-    esegui.tooltip = `Compila ${nome} e lo esegue nel terminale «${NOME_DEL_TERMINALE}»`;
+    esegui.tooltip = `Compila ${nome} e lo esegue nel terminale «${NOME_DEL_TERMINALE}» (F5); con un punto d'arresto si ferma lì. Ctrl+F5 esegue senza fermarsi.`;
     esegui.command = { command: "c-run.compilaEdEsegui", title: "Compila ed esegui", arguments: [doc.uri] };
-    passo.text = `$(bug) Passo passo ${nome}`;
-    passo.tooltip = `Compila ${nome} e lo segue passo passo: si ferma sui punti d'arresto (il clic a sinistra del numero di riga)`;
-    passo.command = { command: "c-run.passoPasso", title: "Passo passo", arguments: [doc.uri] };
+    riga.text = RIGA_DEL_PUNTO_D_ARRESTO;
+    riga.tooltip = "Il punto d'arresto è il pallino rosso a sinistra del numero di riga: F5 si ferma lì e mostra le variabili; F5 di nuovo continua.";
     esegui.show();
-    passo.show();
+    riga.show();
+    void vscode.commands.executeCommand("setContext", CONTESTO, true);
   };
   aggiorna();
+  // Il terminale del programma davanti e col cursore quando il programma riparte, perché lo studente scrive lì.
+  const terminaleDelProgramma = () => (process.platform === "linux" ? terminaleDelPasso : terminaleDelDebug)?.show(false);
   context.subscriptions.push(
     problemi,
     esegui,
-    passo,
+    riga,
     vscode.window.onDidChangeActiveTextEditor(aggiorna),
     vscode.window.onDidChangeVisibleTextEditors(aggiorna),
     vscode.debug.onDidChangeActiveDebugSession(aggiorna),
-    // Quando il programma del passo passo è partito, il suo terminale davanti e col cursore (anche se l'editor l'ha riusato).
-    // Due momenti: la risposta dell'editor alla richiesta di lanciare il programma nel terminale (l'editor ha finito di
-    // usarlo), e l'evento «process» (il debugger è agganciato), con una seconda volta poco dopo. Su Windows e Linux basta;
+    // Quando il programma del passo passo con lldb è partito, il suo terminale davanti e col cursore (anche se l'editor l'ha
+    // riusato). Due momenti: la risposta dell'editor alla richiesta di lanciare il programma nel terminale (l'editor ha finito
+    // di usarlo), e l'evento «process» (il debugger è agganciato), con una seconda volta poco dopo. Su Windows e Linux basta;
     // su macOS, dal secondo passo passo, il cursore resta nel file anche così (misurato nelle Actions; limite nel README).
     vscode.debug.registerDebugAdapterTrackerFactory("lldb-dap", {
       createDebugAdapterTracker: (s) => {
         if (s.name !== "Passo passo") return undefined;
-        const davanti = () => (process.platform === "linux" ? terminaleDelPasso : terminaleDelDebug)?.show(false);
         return {
           onWillReceiveMessage: (m: { type?: string; command?: string }) => {
-            if (m.type === "response" && m.command === "runInTerminal") setTimeout(davanti, 300);
+            if (m.type === "response" && m.command === "runInTerminal") setTimeout(terminaleDelProgramma, 300);
           },
           onDidSendMessage: (m: { type?: string; event?: string }) => {
             if (m.type === "event" && m.event === "process") {
-              davanti();
-              setTimeout(davanti, 1000);
+              terminaleDelProgramma();
+              setTimeout(terminaleDelProgramma, 1000);
             }
+          },
+        };
+      },
+    }),
+    // Col gdb il programma scrive e legge nel terminale «Programma C»: davanti quando la sessione è pronta e ogni volta che
+    // il programma riparte (fermo su un punto d'arresto, il cursore lo porta l'editor sulla riga).
+    vscode.debug.registerDebugAdapterTrackerFactory("gdb", {
+      createDebugAdapterTracker: (s) => {
+        if (s.name !== "Passo passo") return undefined;
+        return {
+          onDidSendMessage: (m: { type?: string; event?: string }) => {
+            if (m.type === "event" && (m.event === "initialized" || m.event === "continued")) setTimeout(() => terminale?.show(false), 300);
           },
         };
       },
@@ -309,9 +439,9 @@ export function activate(context: vscode.ExtensionContext): void {
       if (t === terminaleDelDebug) terminaleDelDebug = undefined;
     }),
     vscode.commands.registerCommand("c-run.compilaEdEsegui", compilaEdEsegui),
-    vscode.commands.registerCommand("c-run.passoPasso", passoPasso),
+    vscode.commands.registerCommand("c-run.eseguiSenzaFermarti", eseguiSenzaFermarti),
     // Non nel manifesto, quindi non nella tavolozza dei comandi: le voci della barra come le vede chi usa l'editor.
-    vscode.commands.registerCommand("c-run.statoDellaBarra", () => ({ voci: visibili ? [esegui.text, passo.text] : [] })),
+    vscode.commands.registerCommand("c-run.statoDellaBarra", () => ({ voci: visibili ? [esegui.text, riga.text] : [] })),
   );
 }
 

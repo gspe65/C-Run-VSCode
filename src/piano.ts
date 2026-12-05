@@ -69,14 +69,83 @@ export function rigaDelRifiuto(segnalazioni: Segnalazione[], fileAperto: string)
     : `${errori.length} errori, il programma non parte: li trovi in «Problemi» (il primo alla ${dove}).`;
 }
 
-/** La riga del passo passo quando il programma si compila col suo compilatore ma non con quello del debugger (su Windows: un
- *  programma che usa fork o altre funzioni che ci sono solo con il gcc di MSYS2 o Cygwin, e clang no). */
+/** La riga del passo passo quando il programma si compila col suo compilatore ma non con quello del debugger, e non c'è un
+ *  ripiego (su Windows: un programma che usa fork o altre funzioni che ci sono solo con il gcc di MSYS2 o Cygwin, e gcc non
+ *  si trova). */
 export function rigaDelPassoPassoImpossibile(compilatore: string): string {
-  return `Questo programma si compila e si esegue con «Compila ed esegui», ma non con ${compilatore}, che serve al passo passo: usa funzioni che ${compilatore} qui non ha. Gli errori di ${compilatore} sono in «Problemi». Questa estensione non può seguirlo passo passo: serve un debugger per gcc, come gdb.`;
+  return `Questo programma si compila e si esegue senza fermarsi (Ctrl+F5), ma non con ${compilatore}, che serve per fermarsi sui punti d'arresto: usa funzioni che ${compilatore} qui non ha. Gli errori di ${compilatore} sono in «Problemi». Per fermarsi serve gcc con il suo debugger, gdb.`;
+}
+
+/** Il compilatore di ripiego quando quello scelto da solo non compila il programma: gcc, se c'è e non è già lui. Solo se
+ *  nessuno ha scritto il compilatore nelle impostazioni: chi lo sceglie vuole quello. Su Windows clang di llvm-mingw non
+ *  ha `fork`, `<sys/wait.h>` e le altre funzioni POSIX che ha il gcc di MSYS2 o Cygwin; altrove clang le ha, e il ripiego
+ *  non serve. */
+export function compilatoreDiRipiego(scritto: string, scelto: string | undefined, esiste: (nome: string) => boolean): string | undefined {
+  if (scritto.trim() !== "" || scelto === undefined) return undefined;
+  if (/^gcc(\.exe)?$/i.test(basename(scelto))) return undefined;
+  return esiste("gcc") ? "gcc" : undefined;
+}
+
+/** La riga che dice perché si compila con un altro compilatore. */
+export const rigaDelRipiego = (primo: string, secondo: string) => `${primo} non compila questo programma: usa funzioni che qui ha solo ${secondo} (per esempio fork). Lo compilo con ${secondo}.`;
+
+/** Il debugger per il programma: su Windows quello di gcc (MSYS2, Cygwin) è gdb, perché lldb non ferma i suoi programmi;
+ *  altrimenti lldb-dap, che legge i programmi di clang e, fuori da Windows, anche quelli di gcc. */
+export function debuggerPer(compilatore: string | undefined, sistema: string): "gdb" | "lldb-dap" {
+  return sistema === "win32" && compilatore !== undefined && /^gcc(\.exe)?$/i.test(basename(compilatore)) ? "gdb" : "lldb-dap";
+}
+
+/** Vero se il testo chiama fork (o vfork). */
+export const usaFork = (testo: string): boolean => /\bv?fork\s*\(/.test(testo);
+
+/** La riga del passo passo su un programma che crea altri processi: dove si ferma e dove no, e perché. */
+export const RIGA_DEL_FIGLIO = "Questo programma crea altri processi con fork: il passo passo segue solo il processo che parte, il padre. Un punto d'arresto nel codice del figlio non ferma (il debugger non segue i processi figli): per vedere che cosa fa il figlio, guarda che cosa scrive nel terminale.";
+
+/** Quando manca l'estensione del gdb. */
+export const mancaLEstensioneDelGdb = (id: string) => `Per fermarti sui punti d'arresto di un programma compilato con gcc serve l'estensione «C/C++ GDB» (${id}): installala dal pannello Estensioni. Per eseguirlo senza fermarti: Ctrl+F5.`;
+
+/** Quando il terminale del gdb non dice il suo dispositivo. */
+export const TTY_NON_ARRIVATO = "Il terminale «Programma C» non ha detto il suo dispositivo, quindi il passo passo non parte. Riprova con F5; se non parte ancora, chiudi e riapri l'editor.";
+
+/** Un percorso di Windows con le barre in avanti: la forma che i programmi di MSYS2 e Cygwin leggono sempre, anche in sh. */
+export const conBarreInAvanti = (p: string) => p.replace(/\\/g, "/");
+
+/** Il terminale «Programma C» del passo passo col gdb, su Windows: `script` di MSYS2 o Cygwin apre una pseudo-console
+ *  (/dev/ptyN), scrive le righe della compilazione, scrive il nome del dispositivo nel file indicato e resta fermo; il gdb
+ *  manda lì ingresso e uscita del programma (`set inferior-tty`). Senza, il programma di gcc scriverebbe nella console di
+ *  debug e non leggerebbe dalla tastiera. I percorsi stanno nel comando fra apici singoli, con le barre in avanti: le variabili
+ *  d'ambiente del terminale a `script` non arrivano (misurato con MSYS2: vuote nella sua shell). */
+export function comandoDelTerminaleDelGdb(a: { script: string; motore: string; scrittore: string; fileDelleRighe: string; fileDelDispositivo: string }): { shellPath: string; shellArgs: string[] } {
+  const q = (p: string) => `'${conBarreInAvanti(p).replace(/'/g, "'\\''")}'`;
+  return {
+    shellPath: a.script,
+    // `| cat`: un programma di Windows che scrive su una pseudo-console di MSYS2 viene ricodificato (misurato: «…» diventava
+    // due segni a caso); attraverso cat, che è di MSYS2, i byte UTF-8 arrivano come sono.
+    shellArgs: ["-qfc", `ELECTRON_RUN_AS_NODE=1 ${q(a.motore)} ${q(a.scrittore)} testa ${q(a.fileDelleRighe)} | cat; tty > ${q(a.fileDelDispositivo)}; exec sleep 2147483647`, "/dev/null"],
+  };
+}
+
+/** La configurazione del passo passo col gdb (estensione «C/C++ GDB», tipo `gdb`): il programma, la cartella, quale gdb
+ *  usare, e dove vanno ingresso e uscita del programma: il dispositivo del terminale, o, senza, una console a parte. */
+export function configurazioneDelGdb(a: { programma: string; cartella: string; gdb: string; dispositivo: string | undefined }): { type: string; request: string; name: string; [chiave: string]: unknown } {
+  return {
+    type: "gdb",
+    request: "launch",
+    name: "Passo passo",
+    program: a.programma,
+    cwd: a.cartella,
+    gdb: a.gdb,
+    initCommands: [a.dispositivo !== undefined ? `set inferior-tty ${a.dispositivo}` : "set new-console on"],
+    internalConsoleOptions: "neverOpen",
+  };
 }
 
 /** Su Linux, quando il terminale «Passo passo» non si apre: che cosa è successo e che cosa fare. */
-export const PASSO_PASSO_SENZA_TERMINALE = "Il terminale «Passo passo» non si è aperto, quindi il passo passo non parte. Riprova con «Passo passo» nella barra in basso; se non si apre ancora, chiudi e riapri l'editor.";
+export const PASSO_PASSO_SENZA_TERMINALE = "Il terminale «Passo passo» non si è aperto, quindi il passo passo non parte. Riprova con F5; se non si apre ancora, chiudi e riapri l'editor.";
+
+/** La riga in fondo, accanto a «Compila ed esegui»: come ci si ferma su una riga. Senza triangoli: il solo triangolo di
+ *  esecuzione è quello di «Compila ed esegui». */
+export const RIGA_DEL_PUNTO_D_ARRESTO = "Per fermarti su una riga: clic a sinistra del suo numero, poi F5";
 
 /** Quando il file temporaneo delle righe non si scrive: il motivo e che cosa fare. */
 export const righeNonScritte = (motivo: string, cartella: string) => `Il file temporaneo per il terminale non si scrive (${motivo}): il programma non parte. Controlla che la cartella temporanea del sistema (${cartella}) esista e che si possa scrivere.`;
