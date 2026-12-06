@@ -153,9 +153,15 @@ export function configurazioneDelGdb(a: { programma: string; cartella: string; g
 export const PASSO_PASSO_SENZA_TERMINALE = "Il terminale «Passo passo» non si è aperto, quindi il passo passo non parte. Riprova con F5; se non si apre ancora, chiudi e riapri l'editor.";
 
 /** I due comandi sopra il codice: un solo triangolo (quello di «Esegui»); il comando col debug ha l'icona del bug. Fra i due
- *  quattro spazi «em» oltre al separatore dell'editor: distanziati (l'editor non dà né sfondo né margine ai CodeLens). */
-export const ESEGUI = "$(play) Esegui";
-export const ESEGUI_CON_DEBUG = "    $(bug) Esegui con debug: si ferma ai punti d'arresto";
+ *  quattro spazi «em» oltre al separatore dell'editor: distanziati (l'editor non dà né sfondo né margine ai CodeLens). Gli
+ *  spazi stanno dietro uno spazio a larghezza zero: in testa al titolo l'editor li toglie (misurato). Anche
+ *  «Esegui» parte più a destra (quindici spazi «em»): dopo la fine di `#include <stdio.h>`, con un po' di luce, perché
+ *  l'editor non lascia staccare i comandi dal codice in verticale. */
+const SENZA_LARGHEZZA = String.fromCharCode(0x200b);
+const SPAZIO_EM = String.fromCharCode(0x2003);
+const SPAZIO_EN = String.fromCharCode(0x2002);
+export const ESEGUI = SENZA_LARGHEZZA + SPAZIO_EM.repeat(15) + "$(play)" + SPAZIO_EN + "Esegui";
+export const ESEGUI_CON_DEBUG = SENZA_LARGHEZZA + SPAZIO_EM.repeat(4) + "$(bug)" + SPAZIO_EN + "Esegui con debug: si ferma ai punti d'arresto";
 
 /** La riga in fondo: come ci si ferma su una riga. Senza triangoli: il solo triangolo di esecuzione è quello di «▷ Esegui»,
  *  sopra il codice. */
