@@ -430,8 +430,8 @@ async function nellEditor(eseguibile: string): Promise<void> {
   // documento senza nome nessuna. Il terminale «Programma C» senza l'icona del triangolo.
   const vociConUnFile = e.barraConUnFile?.voci ?? [];
   prova("la barra con un file .c: la sola riga del punto d'arresto, nessun triangolo", vociConUnFile.length === 1 && vociConUnFile[0] === RIGA_DEL_PUNTO_D_ARRESTO && (vociConUnFile.join(" ").match(TRIANGOLI)?.length ?? 0) === 0, JSON.stringify(e.barraConUnFile));
-  prova("la barra durante il passo passo: le due voci non ci sono", e.passo?.barra !== undefined && e.passo.barra.voci.length === 0, JSON.stringify(e.passo?.barra));
-  prova("la barra su un documento C senza nome: le due voci non ci sono", e.senzaNome?.schema === "untitled" && e.senzaNome.barra?.voci.length === 0, JSON.stringify(e.senzaNome));
+  prova("la barra durante il passo passo: la riga non c'è", e.passo?.barra !== undefined && e.passo.barra.voci.length === 0, JSON.stringify(e.passo?.barra));
+  prova("la barra su un documento C senza nome: la riga non c'è", e.senzaNome?.schema === "untitled" && e.senzaNome.barra?.voci.length === 0, JSON.stringify(e.senzaNome));
   prova("il terminale «Programma C» ha l'icona del terminale, non un triangolo", e.ciao?.icona === "terminal", String(e.ciao?.icona));
   const icone = e.passo?.icone ?? [];
   prova("i terminali aperti dal passo passo non hanno l'icona del triangolo", icone.length > 0 && icone.every((i) => i.icona === null || triangoliIn(`$(${i.icona})`) === 0), JSON.stringify(icone));
@@ -445,8 +445,8 @@ async function nellEditor(eseguibile: string): Promise<void> {
     console.log(`NOTA  ${premessaPagina.limite}`);
   }
   prova(
-    "la barra con un file .c aperto accanto a una pagina davanti: le due voci, col nome del file; con la sola pagina nessuna",
-    pg?.barra?.voci.length === 2 && pg.barra.voci[0]!.endsWith(" main.c") && pg.soloLaPagina?.visibili === 0 && pg.soloLaPagina.barra?.voci.length === 0,
+    "la barra con un file .c aperto accanto a una pagina davanti: la riga del punto d'arresto; con la sola pagina nessuna voce",
+    pg?.barra?.voci.length === 1 && pg.barra.voci[0] === RIGA_DEL_PUNTO_D_ARRESTO && pg.soloLaPagina?.visibili === 0 && pg.soloLaPagina.barra?.voci.length === 0,
     JSON.stringify(pg),
   );
   const avvisi = e.avvisi?.testo ?? "";
