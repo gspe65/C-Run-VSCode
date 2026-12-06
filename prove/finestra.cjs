@@ -93,6 +93,9 @@ exports.run = async () => {
   esiti.ciao = { testo: await testoDel(programmaC()), titoli: titoli(), icona: programmaC()?.creationOptions?.iconPath?.id ?? null };
   esiti.comandiNelTitolo = (await vscode.commands.getCommands(true)).filter((c) => c.startsWith("c-run.")).sort();
   esiti.barraConUnFile = await vscode.commands.executeCommand("c-run.statoDellaBarra");
+  // I comandi sopra il codice di main.c: i titoli e i comandi, come li dà il fornitore all'editor.
+  const lenti = (await vscode.commands.executeCommand("vscode.executeCodeLensProvider", vscode.window.activeTextEditor.document.uri, 100)) ?? [];
+  esiti.lenti = lenti.filter((l) => l.command).map((l) => ({ titolo: l.command.title, comando: l.command.command, riga: l.range.start.line + 1 }));
   salva();
 
   // 2. Il file da solo, con l'ingresso.
@@ -170,6 +173,15 @@ exports.run = async () => {
   programmaC()?.sendText("21", true);
   await attendi(async () => (await testoDel(programmaC())).includes("(finito:"), 15000);
   esiti.senzaFermarti = { sessione: sessione !== undefined, fermo: eventi.some((e) => e.evento === "stopped"), testo: await testoDel(programmaC()) };
+  // Il menu «Esegui → Esegui senza debug» con la configurazione di tipo c-run, col punto d'arresto: nessuna sessione del
+  // debugger, il programma nel terminale «Programma C», non si ferma.
+  eventi.length = 0;
+  sessione = undefined;
+  const avvioDalMenu = await vscode.debug.startDebugging(undefined, { type: "c-run", request: "launch", name: "Programma C" }, { noDebug: true });
+  await attendi(async () => (await testoDel(programmaC())).split("Eseguo").length > 1 && (await testoDel(programmaC())).includes("Scrivi un numero"), 30000);
+  programmaC()?.sendText("21", true);
+  await attendi(async () => (await testoDel(programmaC())).includes("(finito:"), 15000);
+  esiti.dalMenu = { avvioDellEditor: avvioDalMenu, sessione: sessione !== undefined && sessione.type !== "c-run", fermo: eventi.some((e) => e.evento === "stopped"), testo: await testoDel(programmaC()) };
   vscode.debug.removeBreakpoints(vscode.debug.breakpoints);
   if (vscode.debug.activeDebugSession) await vscode.debug.stopDebugging();
   s2.dispose();

@@ -31,7 +31,7 @@ import { differenze, fermo } from "../strumenti/comune";
  *  della corsa: 24 senza editor (la costruzione non si conta) più 26 con l'editor; su macOS una in meno, la prova del cursore
  *  nel terminale riusato, che lì si scrive nel rapporto senza contarla (limite dichiarato nel README). La prova confronta
  *  questi numeri con i suoi (prove/prova.ts). */
-export const PREVISTE: Record<string, number> = { win32: 50, linux: 50, darwin: 49 };
+export const PREVISTE: Record<string, number> = { win32: 52, linux: 52, darwin: 51 };
 export const SISTEMI = Object.keys(PREVISTE);
 /** I nomi della matrice della corsa, il sistema che Node riporta e la macchina delle Actions. */
 const DELLA_CORSA: Record<string, { sistema: string; os: string }> = { windows: { sistema: "win32", os: "windows-latest" }, linux: { sistema: "linux", os: "ubuntu-latest" }, macos: { sistema: "darwin", os: "macos-latest" } };

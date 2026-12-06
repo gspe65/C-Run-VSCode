@@ -1,13 +1,14 @@
-// Il collegamento con l'editor: il comando «Compila ed esegui» (F5: si ferma sui punti d'arresto, se ce ne sono) e quello
-// senza fermarsi (Ctrl+F5), la scritta nella barra di stato, il pannello «Problemi», il terminale «Programma C» e l'avvio del
-// passo passo. La logica sta in piano.ts.
+// Il collegamento con l'editor: sopra il codice di un file C i due comandi «▷ Esegui» (senza fermarsi) ed «Esegui con debug:
+// si ferma ai punti d'arresto»; gli stessi da F5 e Ctrl+F5 e dal menu «Esegui» dell'editor (il tipo di debug «c-run», che
+// non lancia un debugger suo: avvia questi comandi e annulla l'avvio dell'editor); la riga del punto d'arresto nella barra
+// di stato, il pannello «Problemi», il terminale «Programma C» e l'avvio del passo passo. La logica sta in piano.ts.
 
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, extname, join } from "node:path";
 import * as vscode from "vscode";
-import { comandoDelTerminale, comandoDelTerminaleDelGdb, comandoPerChiudereLAlbero, compilatoreDiRipiego, configurazioneDelGdb, debuggerPer, MANCA_IL_COMPILATORE, MANCA_MAKE, mancaLEstensioneDelDebug, mancaLEstensioneDelGdb, PASSO_PASSO_SENZA_TERMINALE, pianoDiCompilazione, programmaNato, RIGA_DEL_FIGLIO, RIGA_DEL_PUNTO_D_ARRESTO, rigaDelRipiego, righeDellaCompilazione, righeNonScritte, rigaDelPassoPassoImpossibile, rigaDelRifiuto, scegliCompilatore, scriviLeRighe, segnalazioniDi, terminaleNonAperto, togliLeRighe, TTY_NON_ARRIVATO, usaFork, type Piano, type Riga, type Segnalazione } from "./piano";
+import { ESEGUI, ESEGUI_CON_DEBUG, comandoDelTerminale, comandoDelTerminaleDelGdb, comandoPerChiudereLAlbero, compilatoreDiRipiego, configurazioneDelGdb, debuggerPer, MANCA_IL_COMPILATORE, MANCA_MAKE, mancaLEstensioneDelDebug, mancaLEstensioneDelGdb, PASSO_PASSO_SENZA_TERMINALE, pianoDiCompilazione, programmaNato, RIGA_DEL_FIGLIO, RIGA_DEL_PUNTO_D_ARRESTO, rigaDelRipiego, righeDellaCompilazione, righeNonScritte, rigaDelPassoPassoImpossibile, rigaDelRifiuto, scegliCompilatore, scriviLeRighe, segnalazioniDi, terminaleNonAperto, togliLeRighe, TTY_NON_ARRIVATO, usaFork, type Piano, type Riga, type Segnalazione } from "./piano";
 
 const NOME_DEL_TERMINALE = "Programma C";
 const ESTENSIONE_DEL_DEBUG = "llvm-vs-code-extensions.lldb-dap";
@@ -57,7 +58,7 @@ function mostraNelPannello(segnalazioni: Segnalazione[], fonte: string): void {
  *  (misurato: senza ELECTRON_RUN_AS_NODE il motore parte come una seconda finestra dell'editor, passa il file a quella aperta
  *  ed esce). Le righe vanno in un file temporaneo, che lo scrittore legge e toglie: sulla riga di comando di cmd non ci
  *  starebbero (comandoDelTerminale in piano.ts). L'icona è quella del terminale, non un triangolo: il solo triangolo di
- *  esecuzione è «Compila ed esegui», nella barra di stato. */
+ *  esecuzione è «▷ Esegui», sopra il codice. */
 function apriIlTerminale(righe: Riga[], cartella: string, programma: string | undefined, prendeIlFuoco: boolean): void {
   chiudiIlTerminale();
   const tutte = programma === undefined ? righe : [...righe, { testo: `Eseguo ${programma} (se legge qualcosa, scrivilo qui e premi Invio):` }];
@@ -144,7 +145,7 @@ function fileDelProgramma(file: string): string[] {
   return readdirSync(cartella).filter((n) => [".c", ".h"].includes(extname(n).toLowerCase())).map((n) => join(cartella, n));
 }
 
-/** Vero se nei file del programma c'è un punto d'arresto acceso: allora «Compila ed esegui» si ferma lì. */
+/** Vero se nei file del programma c'è un punto d'arresto acceso: allora «Esegui con debug» si ferma lì. */
 function conPuntiDArresto(file: string): boolean {
   const nomi = new Set(fileDelProgramma(file).map((f) => f.toLowerCase()));
   return vscode.debug.breakpoints.some((b) => b.enabled && b instanceof vscode.SourceBreakpoint && nomi.has(b.location.uri.fsPath.toLowerCase()));
@@ -228,8 +229,8 @@ async function esegui(doc: vscode.TextDocument): Promise<void> {
   apriIlTerminale(c.righe, c.piano.cartella, c.programma, true);
 }
 
-/** F5 e il pulsante della barra: con un punto d'arresto nei file del programma si ferma lì, se no esegue e basta. Vero se è
- *  partito il passo passo. */
+/** «Esegui con debug» (sopra il codice, F5, «Avvia debug» del menu): con un punto d'arresto nei file del programma si ferma
+ *  lì, se no esegue e basta. Vero se è partito il passo passo. */
 async function compilaEdEsegui(uri?: vscode.Uri): Promise<boolean> {
   const doc = await fileC(uri);
   if (doc === undefined) return false;
@@ -238,7 +239,8 @@ async function compilaEdEsegui(uri?: vscode.Uri): Promise<boolean> {
   return false;
 }
 
-/** Ctrl+F5: compila ed esegue senza fermarsi, anche coi punti d'arresto. */
+/** «▷ Esegui» (sopra il codice, Ctrl+F5, «Esegui senza debug» del menu): compila ed esegue senza fermarsi, anche coi punti
+ *  d'arresto. */
 async function eseguiSenzaFermarti(uri?: vscode.Uri): Promise<void> {
   const doc = await fileC(uri);
   if (doc !== undefined) await esegui(doc);
@@ -390,32 +392,53 @@ async function terminaleDelPassoPasso(cartella: string): Promise<string | undefi
   return undefined;
 }
 
+/** I due comandi sopra il codice, sulla prima riga di ogni file C del disco (ESEGUI ed ESEGUI_CON_DEBUG in piano.ts). */
+const sopraIlCodice: vscode.CodeLensProvider = {
+  provideCodeLenses(doc) {
+    if (doc.uri.scheme !== "file") return [];
+    const inCima = new vscode.Range(0, 0, 0, 0);
+    return [
+      new vscode.CodeLens(inCima, { title: ESEGUI, tooltip: `Compila ed esegue il programma nel terminale «${NOME_DEL_TERMINALE}», senza fermarsi (Ctrl+F5)`, command: "c-run.eseguiSenzaFermarti", arguments: [doc.uri] }),
+      new vscode.CodeLens(inCima, { title: ESEGUI_CON_DEBUG, tooltip: "Compila ed esegue; si ferma sulle righe col pallino rosso e mostra le variabili (F5)", command: "c-run.compilaEdEsegui", arguments: [doc.uri] }),
+    ];
+  },
+};
+
+/** Il menu «Esegui» dell'editor: «Avvia debug» ed «Esegui senza debug» con la configurazione di tipo «c-run» (scritta nelle
+ *  impostazioni, `launch`) avviano i due comandi sul file C visibile e annullano l'avvio dell'editor: nessuna scelta fra i
+ *  debugger, nessun launch.json. Senza un file C visibile lo dice. */
+const dalMenu: vscode.DebugConfigurationProvider = {
+  resolveDebugConfiguration(_cartella, config) {
+    const doc = fileCVisibile();
+    if (doc === undefined) {
+      void vscode.window.showWarningMessage("Apri un file .c: «Esegui» compila ed esegue il programma del file aperto.");
+      return undefined;
+    }
+    // Fuori dall'avvio in corso: il passo passo ne avvia uno suo.
+    setTimeout(() => void (config.noDebug === true ? eseguiSenzaFermarti(doc.uri) : compilaEdEsegui(doc.uri)), 0);
+    return undefined;
+  },
+};
+
 export function activate(context: vscode.ExtensionContext): void {
   cartellaDellEstensione = context.extensionPath;
   problemi = vscode.languages.createDiagnosticCollection("c-run");
-  // Nella barra un solo triangolo, col nome del file su cui agisce, e accanto la riga che dice come ci si ferma su una riga.
-  // Durante una sessione di debug spariscono: il triangolo che resta è «Continua» della barra del debug.
-  const esegui = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
+  // Nella barra la sola riga che dice come ci si ferma su una riga, senza triangolo: i comandi stanno sopra il codice.
+  // Durante una sessione di debug sparisce.
   const riga = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 99);
   // Lo stato delle voci, per le prove: l'editor non dice che cosa mostra la barra di stato.
   let visibili = false;
   const aggiorna = () => {
     const doc = fileCVisibile();
     if (doc === undefined || vscode.debug.activeDebugSession !== undefined) {
-      esegui.hide();
       riga.hide();
       visibili = false;
       void vscode.commands.executeCommand("setContext", CONTESTO, false);
       return;
     }
     visibili = true;
-    const nome = basename(doc.uri.fsPath);
-    esegui.text = `$(play) Compila ed esegui ${nome}`;
-    esegui.tooltip = `Compila ${nome} e lo esegue nel terminale «${NOME_DEL_TERMINALE}» (F5); con un punto d'arresto si ferma lì. Ctrl+F5 esegue senza fermarsi.`;
-    esegui.command = { command: "c-run.compilaEdEsegui", title: "Compila ed esegui", arguments: [doc.uri] };
     riga.text = RIGA_DEL_PUNTO_D_ARRESTO;
-    riga.tooltip = "Il punto d'arresto è il pallino rosso a sinistra del numero di riga: F5 si ferma lì e mostra le variabili; F5 di nuovo continua.";
-    esegui.show();
+    riga.tooltip = "Il punto d'arresto è il pallino rosso a sinistra del numero di riga: «Esegui con debug» si ferma lì e mostra le variabili; F5 continua.";
     riga.show();
     void vscode.commands.executeCommand("setContext", CONTESTO, true);
   };
@@ -424,8 +447,9 @@ export function activate(context: vscode.ExtensionContext): void {
   const terminaleDelProgramma = () => (process.platform === "linux" ? terminaleDelPasso : terminaleDelDebug)?.show(false);
   context.subscriptions.push(
     problemi,
-    esegui,
     riga,
+    vscode.languages.registerCodeLensProvider({ language: "c", scheme: "file" }, sopraIlCodice),
+    vscode.debug.registerDebugConfigurationProvider("c-run", dalMenu),
     vscode.window.onDidChangeActiveTextEditor(aggiorna),
     vscode.window.onDidChangeVisibleTextEditors(aggiorna),
     vscode.debug.onDidChangeActiveDebugSession(aggiorna),
@@ -474,7 +498,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("c-run.compilaEdEsegui", compilaEdEsegui),
     vscode.commands.registerCommand("c-run.eseguiSenzaFermarti", eseguiSenzaFermarti),
     // Non nel manifesto, quindi non nella tavolozza dei comandi: le voci della barra come le vede chi usa l'editor.
-    vscode.commands.registerCommand("c-run.statoDellaBarra", () => ({ voci: visibili ? [esegui.text, riga.text] : [] })),
+    vscode.commands.registerCommand("c-run.statoDellaBarra", () => ({ voci: visibili ? [riga.text] : [] })),
   );
 }
 

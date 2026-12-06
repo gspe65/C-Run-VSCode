@@ -22,7 +22,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { differenze, esegui, fermo, impronta, RADICE, vociDelloZip } from "../strumenti/comune";
-import { RIGA_DEL_PUNTO_D_ARRESTO } from "../src/piano";
+import { ESEGUI, ESEGUI_CON_DEBUG, RIGA_DEL_PUNTO_D_ARRESTO } from "../src/piano";
 import { PREVISTE } from "./conteggio";
 
 const { values: opzioni } = parseArgs({
@@ -33,7 +33,7 @@ const { values: opzioni } = parseArgs({
 
 /** I denominatori, dichiarati prima della corsa: le chiamate a `prova` senza editor, e quelle in più con l'editor. */
 const PROVE_SENZA_EDITOR = 25;
-const PROVE_DELL_EDITOR = 26;
+const PROVE_DELL_EDITOR = 28;
 const TEST_ATTESI = 24;
 /** Le icone col triangolo di esecuzione, per famiglie di codicon: la riproduzione (`play`, `play-circle`), l'esecuzione (`run`,
  *  `run-all`, `run-above`…), l'avvio, la continuazione e il riavvio del debug, il triangolo col bug (`debug-alt`), l'esecuzione
@@ -124,7 +124,7 @@ const colpiIn = (testo: string): string[] => [PERCORSO_ASSOLUTO, ...VIETATE].fla
 const importDi = (testo: string): string[] => [...new Set(new Bun.Transpiler({ loader: "js" }).scanImports(testo).map((i) => i.path))].sort();
 type Manifesto = { license?: string; contributes?: { commands?: { command: string; icon?: string }[]; menus?: Record<string, { command: string; when?: string }[]>; keybindings?: { command: string; key: string; when?: string }[] } };
 /** I due comandi ci sono, e nessuno dei due ha un'icona nel titolo dell'editor: chi impara a programmare vede un solo
- *  triangolo di esecuzione, quello scritto nella barra di stato. */
+ *  triangolo di esecuzione, quello di «Esegui» sopra il codice. */
 const comandiSenzaTitolo = (m: Manifesto): boolean =>
   ["c-run.compilaEdEsegui", "c-run.eseguiSenzaFermarti"].every((c) => m.contributes?.commands?.some((x) => x.command === c)) && !(m.contributes?.menus?.["editor/title"] ?? []).some((x) => x.command.startsWith("c-run."));
 /** Le scorciatoie: F5 è «Compila ed esegui» e Ctrl+F5 «Esegui senza fermarti», solo con un file C visibile e fuori da una
@@ -247,16 +247,16 @@ prova("le scorciatoie: F5 «Compila ed esegui», Ctrl+F5 «Esegui senza fermarti
 prova("mutazione: F5 senza «!inDebugMode» (prenderebbe il posto di «Continua») è rosso", !scorciatoieGiuste({ ...manifestoVero, contributes: { ...manifestoVero.contributes, keybindings: (manifestoVero.contributes?.keybindings ?? []).map((x) => (x.key === "f5" ? { ...x, when: "c-run.fileCVisibile" } : x)) } }));
 prova("mutazione: il lettore del sistema con una voce in più non torna", differenze(voci.keys(), [...contenuto, "extension/x"]).soloB.join() === "extension/x");
 {
-  // Il riconoscimento dei triangoli: ogni famiglia si accende, le icone senza triangolo no; una barra col triangolo col bug al
-  // posto del bug ne ha due.
+  // Il riconoscimento dei triangoli: ogni famiglia si accende, le icone senza triangolo no; i comandi sopra il codice col
+  // triangolo col bug al posto del bug ne hanno due.
   const conTriangolo = ["play", "play-circle", "run", "run-all", "run-above", "debug-start", "debug-continue", "debug-continue-small", "debug-alt", "debug-alt-small", "debug-rerun", "debug-reverse-continue", "notebook-execute", "testing-run-icon", "triangle-right", "play~spin"];
   const senzaTriangolo = ["bug", "debug", "terminal", "gear", "runner", "debug-console", "debug-stop", "triangle-down"];
   const spenti = conTriangolo.filter((i) => triangoliIn(`$(${i})`) !== 1);
   const accesi = senzaTriangolo.filter((i) => triangoliIn(`$(${i})`) !== 0);
-  const barraVera = triangoliIn(`$(play) Compila ed esegui main.c ${RIGA_DEL_PUNTO_D_ARRESTO}`);
-  const barraMutata = triangoliIn(`$(play) Compila ed esegui main.c $(debug-alt) ${RIGA_DEL_PUNTO_D_ARRESTO}`);
-  console.log(`triangoli: ${conTriangolo.length} icone col triangolo, non riconosciute ${spenti.length}; ${senzaTriangolo.length} senza, riconosciute ${accesi.length}; barra vera ${barraVera}, col triangolo col bug ${barraMutata}`);
-  prova("le icone col triangolo si riconoscono per famiglia, le altre no; il triangolo col bug nella barra fa due triangoli", spenti.length === 0 && accesi.length === 0 && barraVera === 1 && barraMutata === 2, `non riconosciute: ${spenti.join(", ")}; riconosciute a torto: ${accesi.join(", ")}; barra ${barraVera}, mutata ${barraMutata}`);
+  const barraVera = triangoliIn(`${ESEGUI} ${ESEGUI_CON_DEBUG} ${RIGA_DEL_PUNTO_D_ARRESTO}`);
+  const barraMutata = triangoliIn(`${ESEGUI} ${ESEGUI_CON_DEBUG.replace("$(bug)", "$(debug-alt)")} ${RIGA_DEL_PUNTO_D_ARRESTO}`);
+  console.log(`triangoli: ${conTriangolo.length} icone col triangolo, non riconosciute ${spenti.length}; ${senzaTriangolo.length} senza, riconosciute ${accesi.length}; sopra il codice e nella barra ${barraVera}, col triangolo col bug ${barraMutata}`);
+  prova("le icone col triangolo si riconoscono per famiglia, le altre no; il triangolo col bug sopra il codice fa due triangoli", spenti.length === 0 && accesi.length === 0 && barraVera === 1 && barraMutata === 2, `non riconosciute: ${spenti.join(", ")}; riconosciute a torto: ${accesi.join(", ")}; vera ${barraVera}, mutata ${barraMutata}`);
 }
 
 // --- La nota della versione: dice solo che cosa cambia. Dove è stato provato il pacchetto e la sua attestazione li scrive la
@@ -296,7 +296,7 @@ function premessaDellaPagina(pg: EsitiDellaPagina | undefined, sistema: string):
 {
   // Il controllo della regola, su esiti veri: quelli di macOS della corsa delle Actions e quelli di Windows. Sbagliata, la
   // prova non può giudicare: FERMO (non si conta, e il denominatore non cambia).
-  const voci = { voci: ["$(play) Compila ed esegui main.c", RIGA_DEL_PUNTO_D_ARRESTO] };
+  const voci = { voci: [RIGA_DEL_PUNTO_D_ARRESTO] };
   const delMac: EsitiDellaPagina = { premessa: false, tentativi: 31, paginaAttiva: true, attivoUnTesto: true, visibili: ["file"], barra: voci, soloLaPagina: { visibili: 0, barra: { voci: [] } } };
   const diWindows: EsitiDellaPagina = { ...delMac, premessa: true, tentativi: 0, attivoUnTesto: false };
   const casi: [string, EsitiDellaPagina | undefined, string, "nulla" | "limite" | "mancante"][] = [
@@ -388,6 +388,8 @@ async function nellEditor(eseguibile: string): Promise<void> {
     passo?: Fermo & { terminale: string | null; fermoPrima: boolean; finito?: boolean; testo?: string; barra?: { voci: string[] }; icone?: { nome: string; icona: string | null }[] };
     inizio?: { sessione: boolean; testo?: string };
     senzaFermarti?: { sessione: boolean; fermo: boolean; testo?: string };
+    lenti?: { titolo: string; comando: string; riga: number }[];
+    dalMenu?: { avvioDellEditor: boolean; sessione: boolean; fermo: boolean; testo?: string };
     riuso?: Fermo & { controllo: boolean; sporco: boolean; nuovoTerminale: boolean };
     avvisi?: { testo: string };
     senzaNome?: { schema?: string; barra?: { voci: string[] } };
@@ -417,11 +419,17 @@ async function nellEditor(eseguibile: string): Promise<void> {
   prova("F5 senza punti d'arresto: nessun debugger, il programma nel terminale «Programma C» con l'ingresso 21 scrive 42", e.inizio?.sessione === false && /21\s*\r?\n\s*42/.test(e.inizio?.testo ?? "") && (e.inizio?.testo ?? "").includes("(finito: uscita 0)"), JSON.stringify(e.inizio));
   prova("Ctrl+F5 col punto d'arresto: nessun debugger, non si ferma, scrive 42", e.senzaFermarti?.sessione === false && e.senzaFermarti?.fermo === false && /21\s*\r?\n\s*42/.test(e.senzaFermarti?.testo ?? ""), JSON.stringify(e.senzaFermarti));
   prova("il file da solo: la riga prima del programma dice di scrivere lì ciò che legge", leggi.includes("(se legge qualcosa, scrivilo qui e premi Invio):"), leggi);
-  prova("la fine dice come eseguirlo di nuovo", ciao.includes("Il programma è finito. Per eseguirlo di nuovo: F5, o ▶ Compila ed esegui nella barra in basso."), ciao);
-  // La barra: con un file .c «Compila ed esegui» col nome del file e la riga del punto d'arresto, un solo triangolo; durante il
-  // passo passo nessuna voce; su un documento senza nome nessuna. Il terminale «Programma C» senza l'icona del triangolo.
+  prova("la fine dice come eseguirlo di nuovo", ciao.includes("Il programma è finito. Per eseguirlo di nuovo: «Esegui», sopra il codice."), ciao);
+  // Sopra il codice: «Esegui» (che esegue senza fermarsi) ed «Esegui con debug» (che si ferma ai punti d'arresto), sulla prima
+  // riga, un solo triangolo. Dal menu «Esegui senza debug» con la configurazione c-run: il programma nel terminale, nessuna
+  // sessione del debugger, nessuna fermata (e l'avvio dell'editor annullato).
+  const lenti = e.lenti ?? [];
+  prova("sopra il codice: «Esegui» ed «Esegui con debug» sulla prima riga, coi loro comandi, un solo triangolo", lenti.length === 2 && lenti[0]?.titolo === ESEGUI && lenti[0]?.comando === "c-run.eseguiSenzaFermarti" && lenti[1]?.titolo === ESEGUI_CON_DEBUG && lenti[1]?.comando === "c-run.compilaEdEsegui" && lenti.every((l) => l.riga === 1) && lenti.map((l) => l.titolo).join(" ").match(TRIANGOLI)?.length === 1, JSON.stringify(lenti));
+  prova("dal menu «Esegui senza debug»: il programma nel terminale scrive 42, nessun debugger, nessuna fermata", e.dalMenu?.avvioDellEditor === false && e.dalMenu.sessione === false && e.dalMenu.fermo === false && /21\s*\r?\n\s*42/.test(e.dalMenu.testo ?? ""), JSON.stringify(e.dalMenu));
+  // La barra: con un file .c la sola riga del punto d'arresto, nessun triangolo; durante il passo passo nessuna voce; su un
+  // documento senza nome nessuna. Il terminale «Programma C» senza l'icona del triangolo.
   const vociConUnFile = e.barraConUnFile?.voci ?? [];
-  prova("la barra con un file .c: «Compila ed esegui» col nome del file e la riga del punto d'arresto, un solo triangolo", vociConUnFile.length === 2 && vociConUnFile[0]!.endsWith(" main.c") && vociConUnFile[1] === RIGA_DEL_PUNTO_D_ARRESTO && vociConUnFile.join(" ").match(TRIANGOLI)?.length === 1, JSON.stringify(e.barraConUnFile));
+  prova("la barra con un file .c: la sola riga del punto d'arresto, nessun triangolo", vociConUnFile.length === 1 && vociConUnFile[0] === RIGA_DEL_PUNTO_D_ARRESTO && (vociConUnFile.join(" ").match(TRIANGOLI)?.length ?? 0) === 0, JSON.stringify(e.barraConUnFile));
   prova("la barra durante il passo passo: le due voci non ci sono", e.passo?.barra !== undefined && e.passo.barra.voci.length === 0, JSON.stringify(e.passo?.barra));
   prova("la barra su un documento C senza nome: le due voci non ci sono", e.senzaNome?.schema === "untitled" && e.senzaNome.barra?.voci.length === 0, JSON.stringify(e.senzaNome));
   prova("il terminale «Programma C» ha l'icona del terminale, non un triangolo", e.ciao?.icona === "terminal", String(e.ciao?.icona));
