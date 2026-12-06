@@ -152,9 +152,14 @@ export function configurazioneDelGdb(a: { programma: string; cartella: string; g
 /** Su Linux, quando il terminale «Passo passo» non si apre: che cosa è successo e che cosa fare. */
 export const PASSO_PASSO_SENZA_TERMINALE = "Il terminale «Passo passo» non si è aperto, quindi il passo passo non parte. Riprova con F5; se non si apre ancora, chiudi e riapri l'editor.";
 
-/** La riga in fondo, accanto a «Compila ed esegui»: come ci si ferma su una riga. Senza triangoli: il solo triangolo di
- *  esecuzione è quello di «Compila ed esegui». */
-export const RIGA_DEL_PUNTO_D_ARRESTO = "Per fermarti su una riga: clic a sinistra del suo numero, poi F5";
+/** I due comandi sopra il codice: un solo triangolo (quello di «Esegui»); il comando col debug ha l'icona del bug. Fra i due
+ *  quattro spazi «em» oltre al separatore dell'editor: distanziati (l'editor non dà né sfondo né margine ai CodeLens). */
+export const ESEGUI = "$(play) Esegui";
+export const ESEGUI_CON_DEBUG = "    $(bug) Esegui con debug: si ferma ai punti d'arresto";
+
+/** La riga in fondo: come ci si ferma su una riga. Senza triangoli: il solo triangolo di esecuzione è quello di «▷ Esegui»,
+ *  sopra il codice. */
+export const RIGA_DEL_PUNTO_D_ARRESTO = "Per fermarti su una riga: clic a sinistra del suo numero, poi «Esegui con debug»";
 
 /** Quando il file temporaneo delle righe non si scrive: il motivo e che cosa fare. */
 export const righeNonScritte = (motivo: string, cartella: string) => `Il file temporaneo per il terminale non si scrive (${motivo}): il programma non parte. Controlla che la cartella temporanea del sistema (${cartella}) esista e che si possa scrivere.`;

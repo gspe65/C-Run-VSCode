@@ -1,19 +1,22 @@
 {
   "name": "C-Run",
   "displayName": "C: compila, esegui, passo passo",
-  "description": "Compila ed esegue con F5 il programma C del file aperto; con un punto d'arresto si ferma lì.",
-  "version": "0.1.2",
+  "description": "Compila ed esegue il programma C del file aperto, coi comandi sopra il codice: «Esegui» senza fermarsi, «Esegui con debug» che si ferma ai punti d'arresto.",
+  "version": "0.1.3",
   "publisher": "gilan65",
   "license": "MIT",
   "private": true,
   "repository": { "type": "git", "url": "https://github.com/gspe65/C-Run-VSCode" },
   "engines": { "vscode": "^1.75.0" },
   "main": "./dist/extension.cjs",
-  "activationEvents": ["onLanguage:c"],
+  "activationEvents": ["onLanguage:c", "onDebugResolve:c-run"],
   "contributes": {
     "commands": [
-      { "command": "c-run.compilaEdEsegui", "title": "Compila ed esegui", "category": "C", "icon": "$(play)" },
-      { "command": "c-run.eseguiSenzaFermarti", "title": "Esegui senza fermarti", "category": "C" }
+      { "command": "c-run.compilaEdEsegui", "title": "Esegui con debug: si ferma ai punti d'arresto", "category": "C" },
+      { "command": "c-run.eseguiSenzaFermarti", "title": "Esegui", "category": "C" }
+    ],
+    "debuggers": [
+      { "type": "c-run", "label": "Programma C" }
     ],
     "keybindings": [
       { "command": "c-run.compilaEdEsegui", "key": "f5", "when": "c-run.fileCVisibile && !inDebugMode && (editorLangId == c || !editorTextFocus)" },

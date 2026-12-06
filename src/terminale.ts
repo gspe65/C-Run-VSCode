@@ -22,7 +22,7 @@ const resta = () => setInterval(() => {}, 1 << 30);
 if (modo === "coda") {
   scrivi("");
   scrivi(`(finito: uscita ${dato ?? "?"})`, true);
-  scrivi("Il programma è finito. Per eseguirlo di nuovo: F5, o ▶ Compila ed esegui nella barra in basso.");
+  scrivi("Il programma è finito. Per eseguirlo di nuovo: «Esegui», sopra il codice.");
   // Il cursore si nasconde: in questo terminale non si scrive più nulla (un cursore acceso promette una riga di comando che non c'è).
   process.stdout.write("\x1b[?25l");
   resta();
