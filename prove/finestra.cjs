@@ -146,6 +146,8 @@ exports.run = async () => {
   esiti.passo.fermo = await attendi(() => eventi.some((e) => e.evento === "stopped"), 20000);
   if (esiti.passo.fermo && sessione) {
     esiti.passo.barra = await vscode.commands.executeCommand("c-run.statoDellaBarra");
+    // I comandi sopra il codice durante la fermata, come li dà l'estensione all'editor.
+    esiti.passo.lentiFermo = ((await vscode.commands.executeCommand("vscode.executeCodeLensProvider", leggi.document.uri, 100)) ?? []).filter((l) => l.command).length;
     Object.assign(esiti.passo, await fermoSu(sessione));
     await sessione.customRequest("continue", { threadId: esiti.passo.threadId });
   }
@@ -156,6 +158,7 @@ exports.run = async () => {
   await apri("leggi", "leggi.c");
   await pausa(500);
   esiti.passo.barraDopo = await vscode.commands.executeCommand("c-run.statoDellaBarra");
+  esiti.passo.lentiDopo = ((await vscode.commands.executeCommand("vscode.executeCodeLensProvider", leggi.document.uri, 100)) ?? []).filter((l) => l.command).length;
   esiti.passo.messaggi = [...messaggi];
   s1.dispose();
   salva();
