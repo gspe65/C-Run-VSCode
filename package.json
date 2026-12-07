@@ -2,7 +2,7 @@
   "name": "C-Run",
   "displayName": "C: compila, esegui, passo passo",
   "description": "Compila ed esegue il programma C del file aperto, coi comandi sopra il codice: «Esegui» senza fermarsi, «Esegui con debug» che si ferma ai punti d'arresto.",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "publisher": "gilan65",
   "license": "MIT",
   "private": true,

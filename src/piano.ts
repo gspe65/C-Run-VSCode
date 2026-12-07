@@ -23,6 +23,7 @@ export function scegliCompilatore(scritto: string, esiste: (nome: string) => boo
 export const MANCA_MAKE = "Questo programma ha un Makefile, ma il comando make non c'è (non è nel PATH dell'editor): il programma non parte. Installa make, oppure, se usi un ambiente portabile, apri l'editor dal suo collegamento, che aggiunge gli strumenti al PATH.";
 export const MANCA_IL_COMPILATORE = "Non trovo un compilatore C (clang, gcc o cc) nel PATH dell'editor: il programma non parte. Installane uno, o scrivi quale usare nell'impostazione «c-run.compilatore»; se usi un ambiente portabile, apri l'editor dal suo collegamento.";
 export const mancaLEstensioneDelDebug = (id: string) => `Per andare passo passo serve l'estensione «LLDB DAP» (${id}): installala dal pannello Estensioni.`;
+export const MANCA_LLDB_DAP = "Per andare passo passo serve il programma lldb-dap, che non trovo: scrivi dove sta nell'impostazione «lldb-dap.executable-path», o mettilo nel PATH dell'editor; se usi un ambiente portabile, apri l'editor dal suo collegamento.";
 
 export type Piano = { come: "makefile" | "file"; cartella: string; comando: string[]; descrizione: string; programma?: string };
 
@@ -221,15 +222,32 @@ export const LIMITE_DELLA_RIGA_DI_CMD = 8191;
  *  solo e `!x!` passavano già). Il valore di una variabile espansa così non si rilegge (prove/logica.test.ts). Il codice d'uscita si legge con !errorlevel!: %errorlevel% varrebbe quello di prima del programma.
  *  ELECTRON_RUN_AS_NODE la imposta la shell subito prima: l'editor la toglie dall'ambiente dei suoi terminali. Altrove i
  *  percorsi sono argomenti di sh, che non li rilegge. */
-export function comandoDelTerminale(a: { sistema: string; comSpec?: string; motore: string; scrittore: string; fileDelleRighe: string; programma?: string }): { shellPath: string; shellArgs: string | string[]; env: Record<string, string> } {
+export function comandoDelTerminale(a: { sistema: string; comSpec?: string; motore: string; scrittore: string; fileDelleRighe: string; programma?: string; argomenti?: string[] }): { shellPath: string; shellArgs: string | string[]; env: Record<string, string> } {
+  const argomenti = a.programma === undefined ? [] : (a.argomenti ?? []);
   if (a.sistema === "win32") {
+    // Gli argomenti del programma (il lanciatore del debugger ne ha) come i percorsi: uno per variabile, mai sulla riga.
+    const sullaRiga = argomenti.map((_, i) => ` "!CRUN_ARGOMENTO_${i + 1}!"`).join("");
     return {
       shellPath: a.comSpec ?? "cmd.exe",
       shellArgs:
         a.programma === undefined
           ? `/d /v:on /s /c "set ELECTRON_RUN_AS_NODE=1&& "!CRUN_MOTORE!" "!CRUN_SCRITTORE!" solo "!CRUN_RIGHE!""`
-          : `/d /v:on /s /c "set ELECTRON_RUN_AS_NODE=1&& "!CRUN_MOTORE!" "!CRUN_SCRITTORE!" testa "!CRUN_RIGHE!" & "!CRUN_PROGRAMMA!" & "!CRUN_MOTORE!" "!CRUN_SCRITTORE!" coda !errorlevel!"`,
-      env: { CRUN_MOTORE: a.motore, CRUN_SCRITTORE: a.scrittore, CRUN_RIGHE: a.fileDelleRighe, ...(a.programma === undefined ? {} : { CRUN_PROGRAMMA: a.programma }) },
+          : `/d /v:on /s /c "set ELECTRON_RUN_AS_NODE=1&& "!CRUN_MOTORE!" "!CRUN_SCRITTORE!" testa "!CRUN_RIGHE!" & "!CRUN_PROGRAMMA!"${sullaRiga} & "!CRUN_MOTORE!" "!CRUN_SCRITTORE!" coda !errorlevel!"`,
+      env: {
+        CRUN_MOTORE: a.motore,
+        CRUN_SCRITTORE: a.scrittore,
+        CRUN_RIGHE: a.fileDelleRighe,
+        ...(a.programma === undefined ? {} : { CRUN_PROGRAMMA: a.programma }),
+        ...Object.fromEntries(argomenti.map((v, i) => [`CRUN_ARGOMENTO_${i + 1}`, v])),
+      },
+    };
+  }
+  if (argomenti.length > 0) {
+    // Lo scrittore resta in $0 e $1; dopo `shift 2` restano il programma e i suoi argomenti.
+    return {
+      env: {},
+      shellPath: "/bin/sh",
+      shellArgs: ["-c", 'ELECTRON_RUN_AS_NODE=1 "$0" "$1" testa "$2"; s="$1"; shift 2; "$@"; c=$?; ELECTRON_RUN_AS_NODE=1 exec "$0" "$s" coda "$c"', a.motore, a.scrittore, a.fileDelleRighe, a.programma!, ...argomenti],
     };
   }
   return {
@@ -241,6 +259,39 @@ export function comandoDelTerminale(a: { sistema: string; comSpec?: string; moto
         : ["-c", 'ELECTRON_RUN_AS_NODE=1 "$0" "$1" testa "$2"; "$3"; c=$?; ELECTRON_RUN_AS_NODE=1 exec "$0" "$1" coda "$c"', a.motore, a.scrittore, a.fileDelleRighe, a.programma],
   };
 }
+
+/** Un messaggio del protocollo del debugger nella sua cornice: l'intestazione con la lunghezza in byte, poi il JSON. */
+export const inCornice = (messaggio: unknown): Buffer => {
+  const corpo = Buffer.from(JSON.stringify(messaggio), "utf8");
+  return Buffer.concat([Buffer.from(`Content-Length: ${corpo.length}\r\n\r\n`, "ascii"), corpo]);
+};
+
+/** I messaggi interi arrivati dal debugger e ciò che resta di uno a metà. Un'intestazione senza lunghezza si salta. */
+export function fuoriDalleCornici(dati: Buffer): { messaggi: unknown[]; resto: Buffer } {
+  const messaggi: unknown[] = [];
+  let resto = dati;
+  for (;;) {
+    const fine = resto.indexOf("\r\n\r\n");
+    if (fine < 0) break;
+    const lunghezza = /Content-Length:\s*(\d+)/i.exec(resto.subarray(0, fine).toString("ascii"));
+    if (lunghezza === null) {
+      resto = resto.subarray(fine + 4);
+      continue;
+    }
+    const inizio = fine + 4;
+    const n = Number(lunghezza[1]);
+    if (resto.length < inizio + n) break;
+    messaggi.push(JSON.parse(resto.subarray(inizio, inizio + n).toString("utf8")));
+    resto = resto.subarray(inizio + n);
+  }
+  return { messaggi, resto };
+}
+
+/** La riga che avvia il programma del passo passo, nel terminale «Programma C». */
+export const RIGA_DEL_PASSO_PASSO = "Eseguo il programma: si ferma sui punti d'arresto (se legge qualcosa, scrivilo qui e premi Invio):";
+
+/** Nella barra durante la fermata: dove si è fermo e i due tasti per andare avanti. */
+export const rigaDellaFermata = (riga: number | undefined): string => `${riga === undefined ? "Fermo" : `Fermo alla riga ${riga}`}: F10 riga dopo, F5 continua`;
 
 /** Le righe del terminale prima del programma: che cosa si fa, il comando vero in grigio, ciò che il compilatore ha scritto. */
 export function righeDellaCompilazione(piano: Piano, uscitaDelCompilatore: string): Riga[] {

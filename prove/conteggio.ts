@@ -28,10 +28,11 @@ import { parseArgs } from "node:util";
 import { differenze, fermo } from "../strumenti/comune";
 
 /** I sistemi su cui la prova con l'editor deve girare, come li chiama Node, con le prove attese per ciascuno sul pacchetto
- *  della corsa: 24 senza editor (la costruzione non si conta) più 26 con l'editor; su macOS una in meno, la prova del cursore
- *  nel terminale riusato, che lì si scrive nel rapporto senza contarla (limite dichiarato nel README). La prova confronta
+ *  della corsa: 24 senza editor (la costruzione non si conta) più 31 con l'editor; su macOS una in meno, la prova del cursore
+ *  nel terminale del secondo passo passo, che lì si scrive nel rapporto senza contarla (limite dichiarato nel README); su
+ *  Linux una in meno, la fine del passo passo nel terminale «Passo passo», scritta allo stesso modo. La prova confronta
  *  questi numeri con i suoi (prove/prova.ts). */
-export const PREVISTE: Record<string, number> = { win32: 52, linux: 52, darwin: 51 };
+export const PREVISTE: Record<string, number> = { win32: 55, linux: 54, darwin: 54 };
 export const SISTEMI = Object.keys(PREVISTE);
 /** I nomi della matrice della corsa, il sistema che Node riporta e la macchina delle Actions. */
 const DELLA_CORSA: Record<string, { sistema: string; os: string }> = { windows: { sistema: "win32", os: "windows-latest" }, linux: { sistema: "linux", os: "ubuntu-latest" }, macos: { sistema: "darwin", os: "macos-latest" } };

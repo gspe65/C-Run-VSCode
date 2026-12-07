@@ -41,6 +41,9 @@ async function testoDel(terminale) {
 // Il terminale come l'ha creato l'estensione; il titolo che si vede (t.name) si registra a parte.
 const programmaC = () => vscode.window.terminals.filter((t) => t.creationOptions?.name === NOME && t.exitStatus === undefined).at(-1);
 const titoli = () => vscode.window.terminals.map((t) => t.name);
+// Il terminale del programma del passo passo con lldb: «Programma C» (lo apre l'estensione quando il debugger chiede di lanciare
+// il programma), su Linux «Passo passo».
+const delPassoPasso = (t) => (process.platform === "linux" ? t.creationOptions?.name === "Passo passo" : t.creationOptions?.name === NOME);
 
 async function apri(...parti) {
   const doc = await vscode.workspace.openTextDocument(join(CRUN_CARTELLA, ...parti));
@@ -132,9 +135,9 @@ exports.run = async () => {
   const fine1 = new Promise((r) => vscode.debug.onDidTerminateDebugSession(r));
   const partito = await vscode.commands.executeCommand("c-run.compilaEdEsegui");
   const t0 = Date.now();
-  await attendi(() => aperti.some((t) => t.creationOptions?.name !== NOME), 45000);
+  await attendi(() => aperti.some(delPassoPasso), 45000);
   const msAlTerminale = Date.now() - t0;
-  const delDebug = aperti.find((t) => t.creationOptions?.name !== NOME);
+  const delDebug = aperti.find(delPassoPasso);
   esiti.passo = { partito, terminale: delDebug?.name ?? null, msAlTerminale, fermoPrima: eventi.some((e) => e.evento === "stopped") };
   // Le icone dei terminali aperti dal passo passo (dall'estensione o dal debugger): nessuna dev'essere un triangolo.
   esiti.passo.icone = aperti.map((t) => ({ nome: t.creationOptions?.name ?? t.name, icona: t.creationOptions?.iconPath?.id ?? null }));
@@ -147,7 +150,12 @@ exports.run = async () => {
     await sessione.customRequest("continue", { threadId: esiti.passo.threadId });
   }
   esiti.passo.finito = await Promise.race([fine1.then(() => true), pausa(15000).then(() => false)]);
+  // La fine scritta dal terminale arriva dopo la fine della sessione.
+  await attendi(async () => (await testoDel(delDebug)).includes("(finito:"), process.platform === "linux" ? 1000 : 10000);
   esiti.passo.testo = await testoDel(delDebug);
+  await apri("leggi", "leggi.c");
+  await pausa(500);
+  esiti.passo.barraDopo = await vscode.commands.executeCommand("c-run.statoDellaBarra");
   esiti.passo.messaggi = [...messaggi];
   s1.dispose();
   salva();
@@ -208,8 +216,8 @@ exports.run = async () => {
   await pausa(300);
   const sporco = ed6.document.isDirty;
   if (sporco) await vscode.commands.executeCommand("workbench.action.files.revert");
-  // Il terminale del programma: quello nuovo se si è aperto, se no quello riusato (l'ultimo che non è «Programma C»).
-  const delDebug6 = aperti.find((t) => t.creationOptions?.name !== NOME) ?? vscode.window.terminals.filter((t) => t.creationOptions?.name !== NOME && t.exitStatus === undefined).at(-1);
+  // Il terminale del programma: quello nuovo se si è aperto, se no l'ultimo del passo passo ancora aperto.
+  const delDebug6 = aperti.find(delPassoPasso) ?? vscode.window.terminals.filter((t) => delPassoPasso(t) && t.exitStatus === undefined).at(-1);
   esiti.riuso = { controllo, sporco, nuovoTerminale: aperti.length > 0 };
   delDebug6?.sendText("21", true);
   esiti.riuso.fermo = await attendi(() => eventi.some((e) => e.evento === "stopped"), 20000);

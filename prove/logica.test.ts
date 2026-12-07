@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { comandoDelTerminaleDelGdb, comandoPerChiudereLAlbero, compilatoreDiRipiego, configurazioneDelGdb, debuggerPer, usaFork } from "../src/piano";
+import { comandoDelTerminaleDelGdb, comandoPerChiudereLAlbero, compilatoreDiRipiego, configurazioneDelGdb, debuggerPer, fuoriDalleCornici, inCornice, rigaDellaFermata, usaFork } from "../src/piano";
 import { comandoDelTerminale, LIMITE_DELLA_RIGA_DI_CMD, MANCA_IL_COMPILATORE, MANCA_MAKE, mancaLEstensioneDelDebug, nomeDelProgramma, PASSO_PASSO_SENZA_TERMINALE, pianoDiCompilazione, programmaNato, righeDellaCompilazione, righeNonScritte, rigaDelPassoPassoImpossibile, rigaDelRifiuto, scegliCompilatore, scriviLeRighe, segnalazioniDi, terminaleNonAperto, togliLeRighe } from "../src/piano";
 
 const uscita = (nome: string) => readFileSync(join(import.meta.dir, "casi", "uscite", nome), "utf8");
@@ -182,6 +182,58 @@ test("i percorsi con ^ % & ' ! e spazi doppi arrivano al terminale come sono (mi
     rmSync(radice, { recursive: true, force: true });
   }
 }, 60000);
+
+test("il lanciatore del passo passo coi suoi argomenti: arrivano come sono, e la coda dice il suo codice d'uscita (misurato con la shell vera)", () => {
+  const radice = mkdtempSync(join(tmpdir(), "c-run  prova-"));
+  try {
+    const strana = join(radice, "a  ^b 100%OS% & l'altro !x! fine");
+    mkdirSync(strana);
+    const scrittore = join(strana, "scrittore.cjs");
+    writeFileSync(scrittore, 'require("node:fs").appendFileSync(process.env.CRUN_ANNOTAZIONI, JSON.stringify(process.argv.slice(2)) + "\\n");\n');
+    // Il lanciatore finto: annota i suoi argomenti ed esce con 5 (quello vero di lldb esce col codice del programma).
+    const lanciatore = join(strana, "lanciatore.cjs");
+    writeFileSync(lanciatore, 'require("node:fs").appendFileSync(process.env.CRUN_ANNOTAZIONI, JSON.stringify(["lanciatore", ...process.argv.slice(2)]) + "\\n"); process.exit(5);\n');
+    const righe = join(strana, "righe.json");
+    writeFileSync(righe, "[]");
+    const motore = join(strana, process.platform === "win32" ? "motore.exe" : "motore");
+    try {
+      linkSync(process.execPath, motore);
+    } catch {
+      copyFileSync(process.execPath, motore);
+    }
+    if (process.platform !== "win32") chmodSync(motore, 0o755);
+    // Gli argomenti come li dà lldb-dap (la pipe di Windows, il programma con gli spazi doppi) più quelli che cmd tratta a parte.
+    const argomenti = [lanciatore, "--comm-file", "\\\\.\\pipe\\lldb-dap-run-in-terminal-comm-1", "--launch-target", join(strana, "media.exe"), "100%OS%", "!x!", "a & b"];
+    const annotazioni = join(radice, "annotazioni.txt");
+    const c = comandoDelTerminale({ sistema: process.platform, comSpec: process.env.ComSpec, motore, scrittore, fileDelleRighe: righe, programma: motore, argomenti });
+    expect(eseguiIlComando(c, annotazioni)).toEqual([JSON.stringify(["testa", righe]), JSON.stringify(["lanciatore", ...argomenti.slice(1)]), JSON.stringify(["coda", "5"])]);
+    // Senza argomenti il comando è quello di prima, lettera per lettera.
+    const senza = { sistema: process.platform, comSpec: process.env.ComSpec, motore, scrittore, fileDelleRighe: righe, programma: motore };
+    expect(comandoDelTerminale({ ...senza, argomenti: [] })).toEqual(comandoDelTerminale(senza));
+  } finally {
+    rmSync(radice, { recursive: true, force: true });
+  }
+}, 60000);
+
+test("i messaggi del debugger nelle cornici: interi, a metà, due insieme, con le lettere accentate", () => {
+  const a = { seq: 1, type: "request", command: "runInTerminal", arguments: { args: ["lldb-dap  è.exe", "--launch-target", "media.exe"] } };
+  const b = { seq: 2, type: "event", event: "stopped" };
+  const due = Buffer.concat([inCornice(a), inCornice(b)]);
+  expect(fuoriDalleCornici(due)).toEqual({ messaggi: [a, b], resto: Buffer.alloc(0) });
+  // A metà: il primo intero, del secondo l'intestazione e un pezzo; poi il resto completa il secondo.
+  const taglio = inCornice(a).length + 20;
+  const primo = fuoriDalleCornici(due.subarray(0, taglio));
+  expect(primo.messaggi).toEqual([a]);
+  expect(fuoriDalleCornici(Buffer.concat([primo.resto, due.subarray(taglio)])).messaggi).toEqual([b]);
+  // La lunghezza è in byte, non in lettere: «è» sono due byte.
+  expect(inCornice({ x: "è" }).toString("utf8")).toBe('Content-Length: 10\r\n\r\n{"x":"è"}');
+});
+
+test("la riga della fermata: la riga e i due tasti, senza triangoli", () => {
+  expect(rigaDellaFermata(8)).toBe("Fermo alla riga 8: F10 riga dopo, F5 continua");
+  expect(rigaDellaFermata(undefined)).toBe("Fermo: F10 riga dopo, F5 continua");
+  expect(rigaDellaFermata(8)).not.toMatch(/\$\(/);
+});
 
 test("il comando del terminale con trenta diagnostiche: le righe restano nel file, la riga di cmd sotto il limite", () => {
   // Trenta avvisi veri di clang 23 su prove/casi/avvisi/avvisi.c (il caso della prova con l'editor), in una cartella dal
