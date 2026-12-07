@@ -74,7 +74,7 @@ export function rigaDelRifiuto(segnalazioni: Segnalazione[], fileAperto: string)
  *  ripiego (su Windows: un programma che usa fork o altre funzioni che ci sono solo con il gcc di MSYS2 o Cygwin, e gcc non
  *  si trova). */
 export function rigaDelPassoPassoImpossibile(compilatore: string): string {
-  return `Questo programma si compila e si esegue senza fermarsi (Ctrl+F5), ma non con ${compilatore}, che serve per fermarsi sui punti d'arresto: usa funzioni che ${compilatore} qui non ha. Gli errori di ${compilatore} sono in «Problemi». Per fermarsi serve gcc con il suo debugger, gdb.`;
+  return `Questo programma si compila e si esegue senza fermarsi (Ctrl+F5), ma non con ${compilatore}, che serve per fermarsi sui punti di interruzione: usa funzioni che ${compilatore} qui non ha. Gli errori di ${compilatore} sono in «Problemi». Per fermarsi serve gcc con il suo debugger, gdb.`;
 }
 
 /** Il compilatore di ripiego quando quello scelto da solo non compila il programma: gcc, se c'è e non è già lui. Solo se
@@ -100,10 +100,10 @@ export function debuggerPer(compilatore: string | undefined, sistema: string): "
 export const usaFork = (testo: string): boolean => /\bv?fork\s*\(/.test(testo);
 
 /** La riga del passo passo su un programma che crea altri processi: dove si ferma e dove no, e perché. */
-export const RIGA_DEL_FIGLIO = "Questo programma crea altri processi con fork: il passo passo segue solo il processo che parte, il padre. Un punto d'arresto nel codice del figlio non ferma (il debugger non segue i processi figli): per vedere che cosa fa il figlio, guarda che cosa scrive nel terminale.";
+export const RIGA_DEL_FIGLIO = "Questo programma crea altri processi con fork: il passo passo segue solo il processo che parte, il padre. Un punto di interruzione nel codice del figlio non ferma (il debugger non segue i processi figli): per vedere che cosa fa il figlio, guarda che cosa scrive nel terminale.";
 
 /** Quando manca l'estensione del gdb. */
-export const mancaLEstensioneDelGdb = (id: string) => `Per fermarti sui punti d'arresto di un programma compilato con gcc serve l'estensione «C/C++ GDB» (${id}): installala dal pannello Estensioni. Per eseguirlo senza fermarti: Ctrl+F5.`;
+export const mancaLEstensioneDelGdb = (id: string) => `Per fermarti sui punti di interruzione di un programma compilato con gcc serve l'estensione «C/C++ GDB» (${id}): installala dal pannello Estensioni. Per eseguirlo senza fermarti: Ctrl+F5.`;
 
 /** Quando il terminale del gdb non dice il suo dispositivo. */
 export const TTY_NON_ARRIVATO = "Il terminale «Programma C» non ha detto il suo dispositivo, quindi il passo passo non parte. Riprova con F5; se non parte ancora, chiudi e riapri l'editor.";
@@ -162,7 +162,7 @@ const SENZA_LARGHEZZA = String.fromCharCode(0x200b);
 const SPAZIO_EM = String.fromCharCode(0x2003);
 const SPAZIO_EN = String.fromCharCode(0x2002);
 export const ESEGUI = SENZA_LARGHEZZA + SPAZIO_EM.repeat(15) + "$(play)" + SPAZIO_EN + "Esegui";
-export const ESEGUI_CON_DEBUG = SENZA_LARGHEZZA + SPAZIO_EM.repeat(4) + "$(bug)" + SPAZIO_EN + "Esegui con debug: si ferma ai punti d'arresto";
+export const ESEGUI_CON_DEBUG = SENZA_LARGHEZZA + SPAZIO_EM.repeat(4) + "$(bug)" + SPAZIO_EN + "Esegui con debug: si ferma ai punti di interruzione";
 
 /** La riga in fondo: come ci si ferma su una riga. Senza triangoli: il solo triangolo di esecuzione è quello di «▷ Esegui»,
  *  sopra il codice. */
@@ -288,7 +288,7 @@ export function fuoriDalleCornici(dati: Buffer): { messaggi: unknown[]; resto: B
 }
 
 /** La riga che avvia il programma del passo passo, nel terminale «Programma C». */
-export const RIGA_DEL_PASSO_PASSO = "Eseguo il programma: si ferma sui punti d'arresto (se legge qualcosa, scrivilo qui e premi Invio):";
+export const RIGA_DEL_PASSO_PASSO = "Eseguo il programma: si ferma sui punti di interruzione (se legge qualcosa, scrivilo qui e premi Invio):";
 
 /** Nella barra durante la fermata: dove si è fermo e i due tasti per andare avanti. */
 export const rigaDellaFermata = (riga: number | undefined): string => `${riga === undefined ? "Fermo" : `Fermo alla riga ${riga}`}: F10 riga dopo, F5 continua`;

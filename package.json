@@ -1,8 +1,8 @@
 {
   "name": "C-Run",
   "displayName": "C: compila, esegui, passo passo",
-  "description": "Compila ed esegue il programma C del file aperto, coi comandi sopra il codice: «Esegui» senza fermarsi, «Esegui con debug» che si ferma ai punti d'arresto.",
-  "version": "0.1.4",
+  "description": "Compila ed esegue il programma C del file aperto, coi comandi sopra il codice: «Esegui» senza fermarsi, «Esegui con debug» che si ferma ai punti di interruzione.",
+  "version": "0.1.5",
   "publisher": "gilan65",
   "license": "MIT",
   "private": true,
@@ -12,7 +12,7 @@
   "activationEvents": ["onLanguage:c", "onDebugResolve:c-run"],
   "contributes": {
     "commands": [
-      { "command": "c-run.compilaEdEsegui", "title": "Esegui con debug: si ferma ai punti d'arresto", "category": "C" },
+      { "command": "c-run.compilaEdEsegui", "title": "Esegui con debug: si ferma ai punti di interruzione", "category": "C" },
       { "command": "c-run.eseguiSenzaFermarti", "title": "Esegui", "category": "C" }
     ],
     "debuggers": [

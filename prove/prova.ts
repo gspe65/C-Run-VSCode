@@ -352,7 +352,7 @@ async function nellEditor(eseguibile: string): Promise<void> {
 
   // I casi in una cartella con spazi doppi; l'errore è leggi.c senza il punto e virgola della riga 5.
   // Il percorso reale dei casi: su macOS la cartella temporanea passa da un collegamento (/var è /private/var), e un punto
-  // d'arresto messo sul percorso del collegamento non si aggancia al programma, che porta quello reale. Solo i casi: il
+  // di interruzione messo sul percorso del collegamento non si aggancia al programma, che porta quello reale. Solo i casi: il
   // profilo dell'editor resta sul percorso corto, perché sul reale il suo socket supera la lunghezza ammessa da macOS (misurato:
   // «listen EINVAL»).
   mkdirSync(join(cartella, "casi  con  spazi"));
@@ -437,22 +437,22 @@ async function nellEditor(eseguibile: string): Promise<void> {
   } else {
     prova("passo passo: alla fine il terminale dice com'è finito, come «Esegui»", delPasso.includes("(finito: uscita 0)") && delPasso.includes("Il programma è finito. Per eseguirlo di nuovo: «Esegui», sopra il codice."), delPasso);
   }
-  prova("F5 senza punti d'arresto: nessun debugger, il programma nel terminale «Programma C» con l'ingresso 21 scrive 42", e.inizio?.sessione === false && /21\s*\r?\n\s*42/.test(e.inizio?.testo ?? "") && (e.inizio?.testo ?? "").includes("(finito: uscita 0)"), JSON.stringify(e.inizio));
-  prova("Ctrl+F5 col punto d'arresto: nessun debugger, non si ferma, scrive 42", e.senzaFermarti?.sessione === false && e.senzaFermarti?.fermo === false && /21\s*\r?\n\s*42/.test(e.senzaFermarti?.testo ?? ""), JSON.stringify(e.senzaFermarti));
+  prova("F5 senza punti di interruzione: nessun debugger, il programma nel terminale «Programma C» con l'ingresso 21 scrive 42", e.inizio?.sessione === false && /21\s*\r?\n\s*42/.test(e.inizio?.testo ?? "") && (e.inizio?.testo ?? "").includes("(finito: uscita 0)"), JSON.stringify(e.inizio));
+  prova("Ctrl+F5 col punto di interruzione: nessun debugger, non si ferma, scrive 42", e.senzaFermarti?.sessione === false && e.senzaFermarti?.fermo === false && /21\s*\r?\n\s*42/.test(e.senzaFermarti?.testo ?? ""), JSON.stringify(e.senzaFermarti));
   prova("il file da solo: la riga prima del programma dice di scrivere lì ciò che legge", leggi.includes("(se legge qualcosa, scrivilo qui e premi Invio):"), leggi);
   prova("la fine dice come eseguirlo di nuovo", ciao.includes("Il programma è finito. Per eseguirlo di nuovo: «Esegui», sopra il codice."), ciao);
-  // Sopra il codice: «Esegui» (che esegue senza fermarsi) ed «Esegui con debug» (che si ferma ai punti d'arresto), sulla prima
+  // Sopra il codice: «Esegui» (che esegue senza fermarsi) ed «Esegui con debug» (che si ferma ai punti di interruzione), sulla prima
   // riga, un solo triangolo. Dal menu «Esegui senza debug» con la configurazione c-run: il programma nel terminale, nessuna
   // sessione del debugger, nessuna fermata (e l'avvio dell'editor annullato).
   const lenti = e.lenti ?? [];
   prova("sopra il codice: «Esegui» ed «Esegui con debug» sulla prima riga, coi loro comandi, un solo triangolo", lenti.length === 2 && lenti[0]?.titolo === ESEGUI && lenti[0]?.comando === "c-run.eseguiSenzaFermarti" && lenti[1]?.titolo === ESEGUI_CON_DEBUG && lenti[1]?.comando === "c-run.compilaEdEsegui" && lenti.every((l) => l.riga === 1) && lenti.map((l) => l.titolo).join(" ").match(TRIANGOLI)?.length === 1, JSON.stringify(lenti));
   prova("dal menu «Esegui senza debug»: il programma nel terminale scrive 42, nessun debugger, nessuna fermata", e.dalMenu?.avvioDellEditor === false && e.dalMenu.sessione === false && e.dalMenu.fermo === false && /21\s*\r?\n\s*42/.test(e.dalMenu.testo ?? ""), JSON.stringify(e.dalMenu));
-  // La barra: con un file .c la sola riga del punto d'arresto, nessun triangolo; durante il passo passo nessuna voce; su un
+  // La barra: con un file .c la sola riga del punto di interruzione, nessun triangolo; durante il passo passo nessuna voce; su un
   // documento senza nome nessuna. Il terminale «Programma C» senza l'icona del triangolo.
   const vociConUnFile = e.barraConUnFile?.voci ?? [];
-  prova("la barra con un file .c: la sola riga del punto d'arresto, nessun triangolo", vociConUnFile.length === 1 && vociConUnFile[0] === RIGA_DEL_PUNTO_D_ARRESTO && (vociConUnFile.join(" ").match(TRIANGOLI)?.length ?? 0) === 0, JSON.stringify(e.barraConUnFile));
+  prova("la barra con un file .c: la sola riga del punto di interruzione, nessun triangolo", vociConUnFile.length === 1 && vociConUnFile[0] === RIGA_DEL_PUNTO_D_ARRESTO && (vociConUnFile.join(" ").match(TRIANGOLI)?.length ?? 0) === 0, JSON.stringify(e.barraConUnFile));
   prova("la barra durante la fermata: la sola riga della fermata, coi tasti, nessun triangolo", (e.passo?.barra?.voci ?? []).join("|") === rigaDellaFermata(8) && triangoliIn(rigaDellaFermata(8)) === 0, JSON.stringify(e.passo?.barra));
-  prova("la barra dopo il passo passo: la riga della fermata sparita, di nuovo la sola riga del punto d'arresto", (e.passo?.barraDopo?.voci ?? []).join("|") === RIGA_DEL_PUNTO_D_ARRESTO, JSON.stringify(e.passo?.barraDopo));
+  prova("la barra dopo il passo passo: la riga della fermata sparita, di nuovo la sola riga del punto di interruzione", (e.passo?.barraDopo?.voci ?? []).join("|") === RIGA_DEL_PUNTO_D_ARRESTO, JSON.stringify(e.passo?.barraDopo));
   prova("la barra su un documento C senza nome: la riga non c'è", e.senzaNome?.schema === "untitled" && e.senzaNome.barra?.voci.length === 0, JSON.stringify(e.senzaNome));
   prova("il terminale «Programma C» ha l'icona del terminale, non un triangolo", e.ciao?.icona === "terminal", String(e.ciao?.icona));
   const icone = e.passo?.icone ?? [];
@@ -467,7 +467,7 @@ async function nellEditor(eseguibile: string): Promise<void> {
     console.log(`NOTA  ${premessaPagina.limite}`);
   }
   prova(
-    "la barra con un file .c aperto accanto a una pagina davanti: la riga del punto d'arresto; con la sola pagina nessuna voce",
+    "la barra con un file .c aperto accanto a una pagina davanti: la riga del punto di interruzione; con la sola pagina nessuna voce",
     pg?.barra?.voci.length === 1 && pg.barra.voci[0] === RIGA_DEL_PUNTO_D_ARRESTO && pg.soloLaPagina?.visibili === 0 && pg.soloLaPagina.barra?.voci.length === 0,
     JSON.stringify(pg),
   );
