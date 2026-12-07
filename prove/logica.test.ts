@@ -80,7 +80,7 @@ test("la riga del rifiuto: uno, più d'uno, in un altro file, nessuna riga", () 
 });
 
 test("il passo passo impossibile col compilatore del debugger: la frase nomina il compilatore e il rimedio", () => {
-  expect(rigaDelPassoPassoImpossibile("clang")).toBe("Questo programma si compila e si esegue senza fermarsi (Ctrl+F5), ma non con clang, che serve per fermarsi sui punti d'arresto: usa funzioni che clang qui non ha. Gli errori di clang sono in «Problemi». Per fermarsi serve gcc con il suo debugger, gdb.");
+  expect(rigaDelPassoPassoImpossibile("clang")).toBe("Questo programma si compila e si esegue senza fermarsi (Ctrl+F5), ma non con clang, che serve per fermarsi sui punti di interruzione: usa funzioni che clang qui non ha. Gli errori di clang sono in «Problemi». Per fermarsi serve gcc con il suo debugger, gdb.");
 });
 
 test("le frasi di quando manca uno strumento o un terminale dicono che cosa fare", () => {

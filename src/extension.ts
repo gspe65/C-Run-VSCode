@@ -1,6 +1,6 @@
 // Il collegamento con l'editor: sopra il codice di un file C i due comandi «▷ Esegui» (senza fermarsi) ed «Esegui con debug:
-// si ferma ai punti d'arresto»; gli stessi da F5 e Ctrl+F5 e dal menu «Esegui» dell'editor (il tipo di debug «c-run», che
-// dal menu non lancia un debugger suo: avvia questi comandi e annulla l'avvio dell'editor); la riga del punto d'arresto nella
+// si ferma ai punti di interruzione»; gli stessi da F5 e Ctrl+F5 e dal menu «Esegui» dell'editor (il tipo di debug «c-run», che
+// dal menu non lancia un debugger suo: avvia questi comandi e annulla l'avvio dell'editor); la riga del punto di interruzione nella
 // barra di stato e, durante la fermata, la riga della fermata; il pannello «Problemi», il terminale «Programma C» e l'avvio
 // del passo passo (con lldb, fuori da Linux, attraverso il ponte: lo stesso tipo «c-run», con `passoPasso`). La logica sta
 // in piano.ts.
@@ -220,7 +220,7 @@ function fileDelProgramma(file: string): string[] {
   return readdirSync(cartella).filter((n) => [".c", ".h"].includes(extname(n).toLowerCase())).map((n) => join(cartella, n));
 }
 
-/** Vero se nei file del programma c'è un punto d'arresto acceso: allora «Esegui con debug» si ferma lì. */
+/** Vero se nei file del programma c'è un punto di interruzione acceso: allora «Esegui con debug» si ferma lì. */
 function conPuntiDArresto(file: string): boolean {
   const nomi = new Set(fileDelProgramma(file).map((f) => f.toLowerCase()));
   return vscode.debug.breakpoints.some((b) => b.enabled && b instanceof vscode.SourceBreakpoint && nomi.has(b.location.uri.fsPath.toLowerCase()));
@@ -304,7 +304,7 @@ async function esegui(doc: vscode.TextDocument): Promise<void> {
   apriIlTerminale(c.righe, c.piano.cartella, c.programma, true);
 }
 
-/** «Esegui con debug» (sopra il codice, F5, «Avvia debug» del menu): con un punto d'arresto nei file del programma si ferma
+/** «Esegui con debug» (sopra il codice, F5, «Avvia debug» del menu): con un punto di interruzione nei file del programma si ferma
  *  lì, se no esegue e basta. Vero se è partito il passo passo. */
 async function compilaEdEsegui(uri?: vscode.Uri): Promise<boolean> {
   const doc = await fileC(uri);
@@ -315,13 +315,13 @@ async function compilaEdEsegui(uri?: vscode.Uri): Promise<boolean> {
 }
 
 /** «▷ Esegui» (sopra il codice, Ctrl+F5, «Esegui senza debug» del menu): compila ed esegue senza fermarsi, anche coi punti
- *  d'arresto. */
+ *  di interruzione. */
 async function eseguiSenzaFermarti(uri?: vscode.Uri): Promise<void> {
   const doc = await fileC(uri);
   if (doc !== undefined) await esegui(doc);
 }
 
-/** Vero se il debug è partito. Il programma si ferma sui punti d'arresto; il debugger dipende dal compilatore usato. */
+/** Vero se il debug è partito. Il programma si ferma sui punti di interruzione; il debugger dipende dal compilatore usato. */
 async function passoPasso(doc: vscode.TextDocument): Promise<boolean> {
   const c = await compilaIlFile(doc, true);
   if (c === undefined) return false;
@@ -402,7 +402,7 @@ async function passoPassoColGdb(doc: vscode.TextDocument, c: { piano: Piano; pro
  *  dispositivo, o nulla se non arriva entro 10 secondi. */
 async function terminaleDelGdb(righe: Riga[], cartella: string, script: string): Promise<string | undefined> {
   chiudiIlTerminale();
-  const scritte = scriviLeRighe([...righe, { testo: "Eseguo il programma: si ferma sui punti d'arresto (se legge qualcosa, scrivilo qui e premi Invio):" }], tmpdir());
+  const scritte = scriviLeRighe([...righe, { testo: "Eseguo il programma: si ferma sui punti di interruzione (se legge qualcosa, scrivilo qui e premi Invio):" }], tmpdir());
   if ("errore" in scritte) {
     void vscode.window.showErrorMessage(righeNonScritte(scritte.errore, tmpdir()));
     return undefined;
@@ -517,7 +517,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }
     visibili = true;
     riga.text = RIGA_DEL_PUNTO_D_ARRESTO;
-    riga.tooltip = "Il punto d'arresto è il pallino rosso a sinistra del numero di riga: «Esegui con debug» si ferma lì e mostra le variabili; F5 continua.";
+    riga.tooltip = "Il punto di interruzione è il pallino rosso a sinistra del numero di riga: «Esegui con debug» si ferma lì e mostra le variabili; F5 continua.";
     riga.show();
     void vscode.commands.executeCommand("setContext", CONTESTO, true);
   };
@@ -527,7 +527,7 @@ export function activate(context: vscode.ExtensionContext): void {
   // Durante la fermata: dove si è fermi e i tasti per andare avanti. La riga la dice la prima pila chiesta dall'editor dopo
   // l'evento «stopped»; sparisce quando il programma riparte o la sessione finisce.
   const fermata = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 98);
-  fermata.tooltip = "F10 va alla riga dopo; F11 entra nella funzione della riga; F5 continua fino al prossimo punto d'arresto o alla fine.";
+  fermata.tooltip = "F10 va alla riga dopo; F11 entra nella funzione della riga; F5 continua fino al prossimo punto di interruzione o alla fine.";
   let fermataVisibile = false;
   const mostraLaFermata = (riga: number | undefined) => {
     fermata.text = rigaDellaFermata(riga);
@@ -598,7 +598,7 @@ export function activate(context: vscode.ExtensionContext): void {
     // debugger è agganciato), e di nuovo poco dopo. Su Linux la sessione è di lldb-dap, altrove del ponte (tipo «c-run»).
     ...["lldb-dap", "c-run"].map((tipo) => vscode.debug.registerDebugAdapterTrackerFactory(tipo, { createDebugAdapterTracker: quandoParte })),
     // Col gdb il programma scrive e legge nel terminale «Programma C»: davanti quando la sessione è pronta e ogni volta che
-    // il programma riparte (fermo su un punto d'arresto, il cursore lo porta l'editor sulla riga).
+    // il programma riparte (fermo su un punto di interruzione, il cursore lo porta l'editor sulla riga).
     vscode.debug.registerDebugAdapterTrackerFactory("gdb", {
       createDebugAdapterTracker: (s) => {
         if (s.name !== "Passo passo") return undefined;

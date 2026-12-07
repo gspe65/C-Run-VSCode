@@ -1,8 +1,8 @@
 // Gira dentro l'editor: fa ciò che fa lo studente e scrive che cosa ha visto. Non giudica nulla: i confronti stanno in
 // `prova.ts`. Il testo del terminale si legge come lo vede lo studente: selezionato tutto e copiato.
 //
-// I passi: il progetto col Makefile; il file da solo con l'ingresso 21; un errore messo apposta; F5 con un punto d'arresto e
-// l'ingresso (il passo passo); F5 senza punti d'arresto e Ctrl+F5 col punto (nessun debugger); di nuovo F5 col punto, nel
+// I passi: il progetto col Makefile; il file da solo con l'ingresso 21; un errore messo apposta; F5 con un punto di interruzione e
+// l'ingresso (il passo passo); F5 senza punti di interruzione e Ctrl+F5 col punto (nessun debugger); di nuovo F5 col punto, nel
 // terminale riusato; trenta avvisi del compilatore; un documento C senza nome; un file C accanto a una pagina. Lo stato delle
 // voci della barra lo dà il comando c-run.statoDellaBarra. I comandi si chiamano per nome: le scorciatoie F5 e Ctrl+F5 le
 // guarda prova.ts nel manifesto.
@@ -124,7 +124,7 @@ exports.run = async () => {
   };
   salva();
 
-  // 4. Il passo passo con un punto d'arresto sulla riga 8 e l'ingresso nel terminale del debugger.
+  // 4. Il passo passo con un punto di interruzione sulla riga 8 e l'ingresso nel terminale del debugger.
   const leggi = await apri("leggi", "leggi.c");
   vscode.debug.addBreakpoints([new vscode.SourceBreakpoint(new vscode.Location(leggi.document.uri, new vscode.Position(7, 0)))]);
   eventi.length = 0;
@@ -160,7 +160,7 @@ exports.run = async () => {
   s1.dispose();
   salva();
 
-  // 5. F5 senza punti d'arresto: nessun debugger, il programma nel terminale «Programma C». Poi Ctrl+F5 col punto d'arresto
+  // 5. F5 senza punti di interruzione: nessun debugger, il programma nel terminale «Programma C». Poi Ctrl+F5 col punto di interruzione
   // sulla riga 8: nessun debugger, e il programma non si ferma.
   vscode.debug.removeBreakpoints(vscode.debug.breakpoints);
   await apri("leggi", "leggi.c");
@@ -181,7 +181,7 @@ exports.run = async () => {
   programmaC()?.sendText("21", true);
   await attendi(async () => (await testoDel(programmaC())).includes("(finito:"), 15000);
   esiti.senzaFermarti = { sessione: sessione !== undefined, fermo: eventi.some((e) => e.evento === "stopped"), testo: await testoDel(programmaC()) };
-  // Il menu «Esegui → Esegui senza debug» con la configurazione di tipo c-run, col punto d'arresto: nessuna sessione del
+  // Il menu «Esegui → Esegui senza debug» con la configurazione di tipo c-run, col punto di interruzione: nessuna sessione del
   // debugger, il programma nel terminale «Programma C», non si ferma.
   eventi.length = 0;
   sessione = undefined;
@@ -196,7 +196,7 @@ exports.run = async () => {
   await pausa(1000);
   salva();
 
-  // 6. Di nuovo il passo passo col punto d'arresto: l'editor riusa il terminale del debugger, che non si apre di nuovo. Il
+  // 6. Di nuovo il passo passo col punto di interruzione: l'editor riusa il terminale del debugger, che non si apre di nuovo. Il
   // cursore deve andare lì: si «digita» con il comando dell'editor, che scrive nel file solo se il fuoco è nel file. Prima, il
   // controllo: col fuoco nel file la stessa digitazione lo sporca (e si annulla).
   const ed6 = await apri("leggi", "leggi.c");
