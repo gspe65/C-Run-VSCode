@@ -33,7 +33,7 @@ const { values: opzioni } = parseArgs({
 
 /** I denominatori, dichiarati prima della corsa: le chiamate a `prova` senza editor, e quelle in più con l'editor. */
 const PROVE_SENZA_EDITOR = 25;
-const PROVE_DELL_EDITOR = 31;
+const PROVE_DELL_EDITOR = 32;
 const TEST_ATTESI = 27;
 /** Le prove dell'editor che un sistema scrive nel rapporto senza contarle (limiti dichiarati nel README): su macOS il cursore
  *  nel terminale al secondo passo passo, su Linux la fine del passo passo nel terminale «Passo passo». */
@@ -388,7 +388,7 @@ async function nellEditor(eseguibile: string): Promise<void> {
     barraConUnFile?: { voci: string[] };
     leggi?: { domandaVista: boolean; terminaleAttivo?: string; titoloAttivo?: string; testo?: string };
     errore?: { testo: string; problemi: { riga: number; gravita: number; fonte?: string; messaggio: string }[]; cursore: number | null; programmaNato: boolean };
-    passo?: Fermo & { terminale: string | null; fermoPrima: boolean; finito?: boolean; testo?: string; barra?: { voci: string[] }; barraDopo?: { voci: string[] }; icone?: { nome: string; icona: string | null }[] };
+    passo?: Fermo & { terminale: string | null; fermoPrima: boolean; finito?: boolean; testo?: string; barra?: { voci: string[] }; barraDopo?: { voci: string[] }; lentiFermo?: number; lentiDopo?: number; icone?: { nome: string; icona: string | null }[] };
     inizio?: { sessione: boolean; testo?: string };
     senzaFermarti?: { sessione: boolean; fermo: boolean; testo?: string };
     lenti?: { titolo: string; comando: string; riga: number }[];
@@ -452,6 +452,7 @@ async function nellEditor(eseguibile: string): Promise<void> {
   const vociConUnFile = e.barraConUnFile?.voci ?? [];
   prova("la barra con un file .c: la sola riga del punto di interruzione, nessun triangolo", vociConUnFile.length === 1 && vociConUnFile[0] === RIGA_DEL_PUNTO_D_ARRESTO && (vociConUnFile.join(" ").match(TRIANGOLI)?.length ?? 0) === 0, JSON.stringify(e.barraConUnFile));
   prova("la barra durante la fermata: la sola riga della fermata, coi tasti, nessun triangolo", (e.passo?.barra?.voci ?? []).join("|") === rigaDellaFermata(8) && triangoliIn(rigaDellaFermata(8)) === 0, JSON.stringify(e.passo?.barra));
+  prova("durante la fermata nessun comando sopra il codice (l'unico triangolo è «Continua» del debug); dopo, di nuovo i due", e.passo?.lentiFermo === 0 && e.passo?.lentiDopo === 2, JSON.stringify({ fermo: e.passo?.lentiFermo, dopo: e.passo?.lentiDopo }));
   prova("la barra dopo il passo passo: la riga della fermata sparita, di nuovo la sola riga del punto di interruzione", (e.passo?.barraDopo?.voci ?? []).join("|") === RIGA_DEL_PUNTO_D_ARRESTO, JSON.stringify(e.passo?.barraDopo));
   prova("la barra su un documento C senza nome: la riga non c'è", e.senzaNome?.schema === "untitled" && e.senzaNome.barra?.voci.length === 0, JSON.stringify(e.senzaNome));
   prova("il terminale «Programma C» ha l'icona del terminale, non un triangolo", e.ciao?.icona === "terminal", String(e.ciao?.icona));

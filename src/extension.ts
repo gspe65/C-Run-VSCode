@@ -469,10 +469,16 @@ async function terminaleDelPassoPasso(cartella: string): Promise<string | undefi
   return undefined;
 }
 
-/** I due comandi sopra il codice, sulla prima riga di ogni file C del disco (ESEGUI ed ESEGUI_CON_DEBUG in piano.ts). */
+/** Quando cambia la presenza di una sessione di debug: l'editor richiede i comandi sopra il codice. */
+const cambianoICodeLens = new vscode.EventEmitter<void>();
+
+/** I due comandi sopra il codice, sulla prima riga di ogni file C del disco (ESEGUI ed ESEGUI_CON_DEBUG in piano.ts). Con
+ *  una sessione di debug attiva non ci sono: durante la fermata l'unico triangolo è «Continua» della barra del debug, e
+ *  «▷ Esegui» avvierebbe un'altra esecuzione. */
 const sopraIlCodice: vscode.CodeLensProvider = {
+  onDidChangeCodeLenses: cambianoICodeLens.event,
   provideCodeLenses(doc) {
-    if (doc.uri.scheme !== "file") return [];
+    if (doc.uri.scheme !== "file" || vscode.debug.activeDebugSession !== undefined) return [];
     const inCima = new vscode.Range(0, 0, 0, 0);
     return [
       new vscode.CodeLens(inCima, { title: ESEGUI, tooltip: `Compila ed esegue il programma nel terminale «${NOME_DEL_TERMINALE}», senza fermarsi (Ctrl+F5)`, command: "c-run.eseguiSenzaFermarti", arguments: [doc.uri] }),
@@ -594,6 +600,10 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.window.onDidChangeActiveTextEditor(aggiorna),
     vscode.window.onDidChangeVisibleTextEditors(aggiorna),
     vscode.debug.onDidChangeActiveDebugSession(aggiorna),
+    cambianoICodeLens,
+    vscode.debug.onDidChangeActiveDebugSession(() => cambianoICodeLens.fire()),
+    vscode.debug.onDidStartDebugSession(() => cambianoICodeLens.fire()),
+    vscode.debug.onDidTerminateDebugSession(() => cambianoICodeLens.fire()),
     // Quando il programma del passo passo con lldb è partito, il suo terminale davanti e col cursore: all'evento «process» (il
     // debugger è agganciato), e di nuovo poco dopo. Su Linux la sessione è di lldb-dap, altrove del ponte (tipo «c-run»).
     ...["lldb-dap", "c-run"].map((tipo) => vscode.debug.registerDebugAdapterTrackerFactory(tipo, { createDebugAdapterTracker: quandoParte })),
