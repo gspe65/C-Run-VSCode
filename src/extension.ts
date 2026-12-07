@@ -1,14 +1,16 @@
 // Il collegamento con l'editor: sopra il codice di un file C i due comandi «▷ Esegui» (senza fermarsi) ed «Esegui con debug:
 // si ferma ai punti d'arresto»; gli stessi da F5 e Ctrl+F5 e dal menu «Esegui» dell'editor (il tipo di debug «c-run», che
-// non lancia un debugger suo: avvia questi comandi e annulla l'avvio dell'editor); la riga del punto d'arresto nella barra
-// di stato, il pannello «Problemi», il terminale «Programma C» e l'avvio del passo passo. La logica sta in piano.ts.
+// dal menu non lancia un debugger suo: avvia questi comandi e annulla l'avvio dell'editor); la riga del punto d'arresto nella
+// barra di stato e, durante la fermata, la riga della fermata; il pannello «Problemi», il terminale «Programma C» e l'avvio
+// del passo passo (con lldb, fuori da Linux, attraverso il ponte: lo stesso tipo «c-run», con `passoPasso`). La logica sta
+// in piano.ts.
 
-import { spawn, spawnSync } from "node:child_process";
+import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, delimiter, dirname, extname, join } from "node:path";
+import { basename, delimiter, dirname, extname, isAbsolute, join } from "node:path";
 import * as vscode from "vscode";
-import { ESEGUI, ESEGUI_CON_DEBUG, comandoDelTerminale, comandoDelTerminaleDelGdb, comandoPerChiudereLAlbero, compilatoreDiRipiego, configurazioneDelGdb, debuggerPer, MANCA_IL_COMPILATORE, MANCA_MAKE, mancaLEstensioneDelDebug, mancaLEstensioneDelGdb, PASSO_PASSO_SENZA_TERMINALE, pianoDiCompilazione, programmaNato, RIGA_DEL_FIGLIO, RIGA_DEL_PUNTO_D_ARRESTO, rigaDelRipiego, righeDellaCompilazione, righeNonScritte, rigaDelPassoPassoImpossibile, rigaDelRifiuto, scegliCompilatore, scriviLeRighe, segnalazioniDi, terminaleNonAperto, togliLeRighe, TTY_NON_ARRIVATO, usaFork, type Piano, type Riga, type Segnalazione } from "./piano";
+import { ESEGUI, ESEGUI_CON_DEBUG, inCornice, fuoriDalleCornici, MANCA_LLDB_DAP, RIGA_DEL_PASSO_PASSO, rigaDellaFermata, comandoDelTerminale, comandoDelTerminaleDelGdb, comandoPerChiudereLAlbero, compilatoreDiRipiego, configurazioneDelGdb, debuggerPer, MANCA_IL_COMPILATORE, MANCA_MAKE, mancaLEstensioneDelDebug, mancaLEstensioneDelGdb, PASSO_PASSO_SENZA_TERMINALE, pianoDiCompilazione, programmaNato, RIGA_DEL_FIGLIO, RIGA_DEL_PUNTO_D_ARRESTO, rigaDelRipiego, righeDellaCompilazione, righeNonScritte, rigaDelPassoPassoImpossibile, rigaDelRifiuto, scegliCompilatore, scriviLeRighe, segnalazioniDi, terminaleNonAperto, togliLeRighe, TTY_NON_ARRIVATO, usaFork, type Piano, type Riga, type Segnalazione } from "./piano";
 
 const NOME_DEL_TERMINALE = "Programma C";
 const ESTENSIONE_DEL_DEBUG = "llvm-vs-code-extensions.lldb-dap";
@@ -59,14 +61,14 @@ function mostraNelPannello(segnalazioni: Segnalazione[], fonte: string): void {
  *  ed esce). Le righe vanno in un file temporaneo, che lo scrittore legge e toglie: sulla riga di comando di cmd non ci
  *  starebbero (comandoDelTerminale in piano.ts). L'icona è quella del terminale, non un triangolo: il solo triangolo di
  *  esecuzione è «▷ Esegui», sopra il codice. */
-function apriIlTerminale(righe: Riga[], cartella: string, programma: string | undefined, prendeIlFuoco: boolean): void {
+function apriIlTerminale(righe: Riga[], cartella: string, programma: string | undefined, prendeIlFuoco: boolean, delPasso?: { argomenti: string[]; ambiente: Record<string, string> }): vscode.Terminal | undefined {
   chiudiIlTerminale();
-  const tutte = programma === undefined ? righe : [...righe, { testo: `Eseguo ${programma} (se legge qualcosa, scrivilo qui e premi Invio):` }];
+  const tutte = programma === undefined ? righe : [...righe, { testo: delPasso !== undefined ? RIGA_DEL_PASSO_PASSO : `Eseguo ${programma} (se legge qualcosa, scrivilo qui e premi Invio):` }];
   // Il file è nuovo a ogni esecuzione; se il terminale non lo legge (non parte, o si chiude prima), lo toglie la sua chiusura.
   const scritte = scriviLeRighe(tutte, tmpdir());
   if ("errore" in scritte) {
     void vscode.window.showErrorMessage(righeNonScritte(scritte.errore, tmpdir()));
-    return;
+    return undefined;
   }
   const comando = comandoDelTerminale({
     sistema: process.platform,
@@ -74,19 +76,92 @@ function apriIlTerminale(righe: Riga[], cartella: string, programma: string | un
     motore: process.execPath,
     scrittore: join(cartellaDellEstensione, "dist", "terminale.cjs"),
     fileDelleRighe: scritte.file,
-    programma: programma === undefined ? undefined : join(cartella, programma),
+    programma: programma === undefined ? undefined : isAbsolute(programma) ? programma : join(cartella, programma),
+    argomenti: delPasso?.argomenti,
   });
   try {
-    terminale = vscode.window.createTerminal({ name: NOME_DEL_TERMINALE, ...comando, cwd: cartella, iconPath: new vscode.ThemeIcon(ICONA_DEL_TERMINALE), isTransient: true });
+    terminale = vscode.window.createTerminal({ name: NOME_DEL_TERMINALE, ...comando, env: { ...delPasso?.ambiente, ...comando.env }, cwd: cartella, iconPath: new vscode.ThemeIcon(ICONA_DEL_TERMINALE), isTransient: true });
   } catch (e) {
     togliLeRighe(scritte.file);
     terminale = undefined;
     void vscode.window.showErrorMessage(terminaleNonAperto(e instanceof Error ? e.message : String(e)));
-    return;
+    return undefined;
   }
   righeDelTerminale.set(terminale, scritte.file);
   terminale.show(!prendeIlFuoco);
+  return terminale;
 }
+
+/** Il programma lldb-dap: quello dell'impostazione dell'estensione «LLDB DAP», se no quello nel PATH, se no (macOS) quello
+ *  degli strumenti di Xcode. Come lo cerca quell'estensione. */
+function eseguibileDiLldbDap(): string | undefined {
+  const scritto = vscode.workspace.getConfiguration("lldb-dap").get<string>("executable-path", "").trim();
+  if (scritto !== "") return scritto;
+  const nelPath = percorsoDi("lldb-dap");
+  if (nelPath !== undefined || process.platform !== "darwin") return nelPath;
+  const x = spawnSync("xcrun", ["-f", "lldb-dap"], { encoding: "utf8" });
+  return x.status === 0 && x.stdout.trim() !== "" ? x.stdout.trim() : undefined;
+}
+
+/** Il passo passo con lldb fuori da Linux passa da qui: il ponte avvia lldb-dap e gli passa i messaggi dell'editor e i suoi,
+ *  tranne la richiesta di lanciare il programma in un terminale. Quella la esegue il ponte, nel terminale «Programma C»: le
+ *  righe della compilazione, il programma, «Il programma è finito». Lasciata all'editor, il terminale sarebbe quello della
+ *  shell predefinita, con la sua riga che aspetta un comando e la riga di comando del lanciatore di lldb prima del
+ *  programma, e la shell di nuovo alla fine (misurato con la shell di MSYS2 e con cmd). */
+class Ponte implements vscode.DebugAdapter {
+  private readonly uscita = new vscode.EventEmitter<vscode.DebugProtocolMessage>();
+  readonly onDidSendMessage = this.uscita.event;
+  private resto: Buffer = Buffer.alloc(0);
+  private finito = false;
+  private readonly lldb: ChildProcessWithoutNullStreams;
+
+  constructor(eseguibile: string, private readonly righe: Riga[], private readonly cartella: string) {
+    this.lldb = spawn(eseguibile, [], { cwd: cartella, windowsHide: true });
+    this.lldb.stdout.on("data", (d: Buffer) => this.arrivati(d));
+    this.lldb.stderr.on("data", () => {});
+    this.lldb.on("error", (e) => this.chiudi(`lldb-dap non parte: ${e.message}`));
+    this.lldb.on("exit", () => this.chiudi());
+  }
+
+  private chiudi(motivo?: string): void {
+    if (this.finito) return;
+    this.finito = true;
+    if (motivo !== undefined) this.uscita.fire({ type: "event", seq: 0, event: "output", body: { category: "stderr", output: `${motivo}\n` } } as vscode.DebugProtocolMessage);
+    this.uscita.fire({ type: "event", seq: 0, event: "terminated" } as vscode.DebugProtocolMessage);
+  }
+
+  private arrivati(d: Buffer): void {
+    const { messaggi, resto } = fuoriDalleCornici(Buffer.concat([this.resto, d]));
+    this.resto = resto;
+    for (const m of messaggi as { type?: string; command?: string; event?: string; seq?: number; arguments?: { cwd?: string; args?: string[]; env?: Record<string, string | null> } }[]) {
+      if (m.type === "request" && m.command === "runInTerminal") void this.nelTerminale(m.seq ?? 0, m.arguments ?? {});
+      else {
+        if (m.type === "event" && m.event === "terminated") this.finito = true;
+        this.uscita.fire(m as vscode.DebugProtocolMessage);
+      }
+    }
+  }
+
+  private async nelTerminale(seq: number, a: { cwd?: string; args?: string[]; env?: Record<string, string | null> }): Promise<void> {
+    const [lanciatore, ...argomenti] = a.args ?? [];
+    const ambiente = Object.fromEntries(Object.entries(a.env ?? {}).filter((v): v is [string, string] => typeof v[1] === "string"));
+    const t = lanciatore === undefined ? undefined : apriIlTerminale(this.righe, a.cwd || this.cartella, lanciatore, true, { argomenti, ambiente });
+    const pid = t === undefined ? undefined : await t.processId;
+    this.handleMessage({ type: "response", seq: 0, request_seq: seq, command: "runInTerminal", success: t !== undefined, ...(t === undefined ? { message: "il terminale non si è aperto" } : { body: { shellProcessId: pid } }) } as vscode.DebugProtocolMessage);
+  }
+
+  handleMessage(m: vscode.DebugProtocolMessage): void {
+    if (!this.lldb.stdin.destroyed) this.lldb.stdin.write(inCornice(m));
+  }
+
+  dispose(): void {
+    this.lldb.kill();
+    this.uscita.dispose();
+  }
+}
+
+/** Le righe della compilazione del passo passo in partenza, per il ponte (le prende quando l'editor lo crea). */
+let righeDelPassoInPartenza: Riga[] = [];
 
 /** I terminali «Programma C» del gdb (Windows) col PID della loro radice (`script`): i programmi di MSYS2 e Cygwin non escono
  *  quando l'editor chiude il terminale, quindi l'albero si chiude per PID (comandoPerChiudereLAlbero). */
@@ -258,31 +333,32 @@ async function passoPasso(doc: vscode.TextDocument): Promise<boolean> {
     void vscode.window.showErrorMessage(mancaLEstensioneDelDebug(ESTENSIONE_DEL_DEBUG));
     return false;
   }
-  // Il terminale del debugger prende il fuoco: lo studente scrive lì ciò che il programma legge, non nel file. Quando
-  // l'editor lo riusa (dal secondo passo passo) non si apre di nuovo: lo rimette davanti l'evento «process» (in attivazione).
-  const sub = vscode.window.onDidOpenTerminal((t) => {
-    if (t !== terminale && t !== terminaleDelPasso) {
-      terminaleDelDebug = t;
-      t.show(false);
-    }
-  });
-  setTimeout(() => sub.dispose(), 30000);
-  // Su Linux il debugger non può agganciarsi a un programma lanciato dal terminale (il kernel lascia tracciare solo i figli:
-  // misurato, «process exited during launch or attach»): lldb lo lancia come figlio suo, con ingresso e uscita sul terminale
-  // «Passo passo», che dice il suo dispositivo. Altrove il terminale lo apre lldb-dap (`console` per le versioni nuove,
-  // `runInTerminal` per quelle che non la conoscono).
-  let comeSiCollega: Record<string, unknown> = { console: "integratedTerminal", runInTerminal: true };
-  const primaDellAvvio: string[] = [];
-  if (process.platform === "linux") {
-    const dispositivo = await terminaleDelPassoPasso(c.piano.cartella);
-    if (dispositivo === undefined) {
-      void vscode.window.showErrorMessage(PASSO_PASSO_SENZA_TERMINALE);
+  if (process.platform !== "linux") {
+    // Il programma nel terminale «Programma C», lanciato dal ponte (classe Ponte): il tipo «c-run» con `passoPasso`.
+    if (eseguibileDiLldbDap() === undefined) {
+      void vscode.window.showErrorMessage(MANCA_LLDB_DAP);
       return false;
     }
-    // Misurato con lldb-dap 21: l'attributo `stdio` non collega il programma al terminale. Le impostazioni del bersaglio sì:
-    // le legge il lancio che lldb fa da sé.
-    comeSiCollega = { console: "internalConsole", stdio: [dispositivo, dispositivo, dispositivo] };
-    primaDellAvvio.push(`settings set target.input-path ${dispositivo}`, `settings set target.output-path ${dispositivo}`, `settings set target.error-path ${dispositivo}`);
+    righeDelPassoInPartenza = c.righe;
+    return vscode.debug.startDebugging(vscode.workspace.getWorkspaceFolder(doc.uri), {
+      type: "c-run",
+      request: "launch",
+      name: "Passo passo",
+      passoPasso: true,
+      program: join(c.piano.cartella, c.programma),
+      cwd: c.piano.cartella,
+      internalConsoleOptions: "neverOpen",
+      console: "integratedTerminal",
+      runInTerminal: true,
+    });
+  }
+  // Su Linux il debugger non può agganciarsi a un programma lanciato dal terminale (il kernel lascia tracciare solo i figli:
+  // misurato, «process exited during launch or attach»): lldb lo lancia come figlio suo, con ingresso e uscita sul terminale
+  // «Passo passo», che dice il suo dispositivo.
+  const dispositivo = await terminaleDelPassoPasso(c.piano.cartella);
+  if (dispositivo === undefined) {
+    void vscode.window.showErrorMessage(PASSO_PASSO_SENZA_TERMINALE);
+    return false;
   }
   return vscode.debug.startDebugging(vscode.workspace.getWorkspaceFolder(doc.uri), {
     type: "lldb-dap",
@@ -292,8 +368,11 @@ async function passoPasso(doc: vscode.TextDocument): Promise<boolean> {
     cwd: c.piano.cartella,
     // La console di debug non viene davanti da sola: davanti resta il terminale dove il programma legge.
     internalConsoleOptions: "neverOpen",
-    ...comeSiCollega,
-    ...(primaDellAvvio.length > 0 ? { preRunCommands: primaDellAvvio } : {}),
+    // Misurato con lldb-dap 21: l'attributo `stdio` non collega il programma al terminale. Le impostazioni del bersaglio sì:
+    // le legge il lancio che lldb fa da sé.
+    console: "internalConsole",
+    stdio: [dispositivo, dispositivo, dispositivo],
+    preRunCommands: [`settings set target.input-path ${dispositivo}`, `settings set target.output-path ${dispositivo}`, `settings set target.error-path ${dispositivo}`],
   });
 }
 
@@ -360,8 +439,6 @@ async function terminaleDelGdb(righe: Riga[], cartella: string, script: string):
 }
 
 let terminaleDelPasso: vscode.Terminal | undefined;
-/** Il terminale che l'editor apre (e poi riusa) per il programma del passo passo con lldb, fuori da Linux. */
-let terminaleDelDebug: vscode.Terminal | undefined;
 
 /** Su Linux: il terminale «Passo passo», che scrive il nome del suo dispositivo in un file e poi resta fermo; il programma
  *  in debug legge e scrive lì. Il dispositivo, o nulla se non arriva entro 10 secondi. */
@@ -409,6 +486,8 @@ const sopraIlCodice: vscode.CodeLensProvider = {
  *  debugger, nessun launch.json. Senza un file C visibile lo dice. */
 const dalMenu: vscode.DebugConfigurationProvider = {
   resolveDebugConfiguration(_cartella, config) {
+    // Il passo passo con lldb avviato da passoPasso: passa, e lo prende il ponte.
+    if (config.passoPasso === true) return config;
     const doc = fileCVisibile();
     if (doc === undefined) {
       void vscode.window.showWarningMessage("Apri un file .c: «Esegui» compila ed esegue il programma del file aperto.");
@@ -444,26 +523,25 @@ export function activate(context: vscode.ExtensionContext): void {
   };
   aggiorna();
   // Il terminale del programma davanti e col cursore quando il programma riparte, perché lo studente scrive lì.
-  const terminaleDelProgramma = () => (process.platform === "linux" ? terminaleDelPasso : terminaleDelDebug)?.show(false);
-  context.subscriptions.push(
-    problemi,
-    riga,
-    vscode.languages.registerCodeLensProvider({ language: "c", scheme: "file" }, sopraIlCodice),
-    vscode.debug.registerDebugConfigurationProvider("c-run", dalMenu),
-    vscode.window.onDidChangeActiveTextEditor(aggiorna),
-    vscode.window.onDidChangeVisibleTextEditors(aggiorna),
-    vscode.debug.onDidChangeActiveDebugSession(aggiorna),
-    // Quando il programma del passo passo con lldb è partito, il suo terminale davanti e col cursore (anche se l'editor l'ha
-    // riusato). Due momenti: la risposta dell'editor alla richiesta di lanciare il programma nel terminale (l'editor ha finito
-    // di usarlo), e l'evento «process» (il debugger è agganciato), con una seconda volta poco dopo. Su Windows e Linux basta;
-    // su macOS, dal secondo passo passo, il cursore resta nel file anche così (misurato nelle Actions; limite nel README).
-    vscode.debug.registerDebugAdapterTrackerFactory("lldb-dap", {
-      createDebugAdapterTracker: (s) => {
-        if (s.name !== "Passo passo") return undefined;
-        return {
-          onWillReceiveMessage: (m: { type?: string; command?: string }) => {
-            if (m.type === "response" && m.command === "runInTerminal") setTimeout(terminaleDelProgramma, 300);
-          },
+  const terminaleDelProgramma = () => (process.platform === "linux" ? terminaleDelPasso : terminale)?.show(false);
+  // Durante la fermata: dove si è fermi e i tasti per andare avanti. La riga la dice la prima pila chiesta dall'editor dopo
+  // l'evento «stopped»; sparisce quando il programma riparte o la sessione finisce.
+  const fermata = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 98);
+  fermata.tooltip = "F10 va alla riga dopo; F11 entra nella funzione della riga; F5 continua fino al prossimo punto d'arresto o alla fine.";
+  let fermataVisibile = false;
+  const mostraLaFermata = (riga: number | undefined) => {
+    fermata.text = rigaDellaFermata(riga);
+    fermata.show();
+    fermataVisibile = true;
+  };
+  const togliLaFermata = () => {
+    fermata.hide();
+    fermataVisibile = false;
+  };
+  const quandoParte = (s: vscode.DebugSession): vscode.DebugAdapterTracker | undefined =>
+    s.name !== "Passo passo"
+      ? undefined
+      : {
           onDidSendMessage: (m: { type?: string; event?: string }) => {
             if (m.type === "event" && m.event === "process") {
               terminaleDelProgramma();
@@ -471,8 +549,54 @@ export function activate(context: vscode.ExtensionContext): void {
             }
           },
         };
+  const RIPARTENZE = new Set(["continue", "next", "stepIn", "stepOut", "stepBack", "reverseContinue", "goto", "restartFrame", "disconnect", "terminate", "restart"]);
+  context.subscriptions.push(
+    problemi,
+    riga,
+    fermata,
+    vscode.debug.registerDebugAdapterTrackerFactory("*", {
+      createDebugAdapterTracker: (s) => {
+        if (s.name !== "Passo passo") return undefined;
+        let attesa = false;
+        return {
+          onWillReceiveMessage: (m: { type?: string; command?: string }) => {
+            if (m.type === "request" && m.command !== undefined && RIPARTENZE.has(m.command)) {
+              attesa = false;
+              togliLaFermata();
+            }
+          },
+          onDidSendMessage: (m: { type?: string; event?: string; command?: string; success?: boolean; body?: { stackFrames?: { line?: number }[] } }) => {
+            if (m.type === "event" && m.event === "stopped") {
+              attesa = true;
+              mostraLaFermata(undefined);
+            } else if (m.type === "event" && (m.event === "continued" || m.event === "exited" || m.event === "terminated")) {
+              attesa = false;
+              togliLaFermata();
+            } else if (attesa && m.type === "response" && m.command === "stackTrace" && m.success === true) {
+              attesa = false;
+              mostraLaFermata(m.body?.stackFrames?.[0]?.line);
+            }
+          },
+          onExit: togliLaFermata,
+        };
       },
     }),
+    vscode.debug.onDidTerminateDebugSession(togliLaFermata),
+    vscode.debug.registerDebugAdapterDescriptorFactory("c-run", {
+      createDebugAdapterDescriptor: (s) => {
+        const eseguibile = eseguibileDiLldbDap();
+        if (s.configuration.passoPasso !== true || eseguibile === undefined) return undefined;
+        return new vscode.DebugAdapterInlineImplementation(new Ponte(eseguibile, righeDelPassoInPartenza, String(s.configuration.cwd ?? tmpdir())));
+      },
+    }),
+    vscode.languages.registerCodeLensProvider({ language: "c", scheme: "file" }, sopraIlCodice),
+    vscode.debug.registerDebugConfigurationProvider("c-run", dalMenu),
+    vscode.window.onDidChangeActiveTextEditor(aggiorna),
+    vscode.window.onDidChangeVisibleTextEditors(aggiorna),
+    vscode.debug.onDidChangeActiveDebugSession(aggiorna),
+    // Quando il programma del passo passo con lldb è partito, il suo terminale davanti e col cursore: all'evento «process» (il
+    // debugger è agganciato), e di nuovo poco dopo. Su Linux la sessione è di lldb-dap, altrove del ponte (tipo «c-run»).
+    ...["lldb-dap", "c-run"].map((tipo) => vscode.debug.registerDebugAdapterTrackerFactory(tipo, { createDebugAdapterTracker: quandoParte })),
     // Col gdb il programma scrive e legge nel terminale «Programma C»: davanti quando la sessione è pronta e ogni volta che
     // il programma riparte (fermo su un punto d'arresto, il cursore lo porta l'editor sulla riga).
     vscode.debug.registerDebugAdapterTrackerFactory("gdb", {
@@ -493,12 +617,11 @@ export function activate(context: vscode.ExtensionContext): void {
         togliLeRighe(file);
         righeDelTerminale.delete(t);
       }
-      if (t === terminaleDelDebug) terminaleDelDebug = undefined;
     }),
     vscode.commands.registerCommand("c-run.compilaEdEsegui", compilaEdEsegui),
     vscode.commands.registerCommand("c-run.eseguiSenzaFermarti", eseguiSenzaFermarti),
     // Non nel manifesto, quindi non nella tavolozza dei comandi: le voci della barra come le vede chi usa l'editor.
-    vscode.commands.registerCommand("c-run.statoDellaBarra", () => ({ voci: visibili ? [riga.text] : [] })),
+    vscode.commands.registerCommand("c-run.statoDellaBarra", () => ({ voci: [...(visibili ? [riga.text] : []), ...(fermataVisibile ? [fermata.text] : [])] })),
   );
 }
 

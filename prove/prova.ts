@@ -22,7 +22,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { differenze, esegui, fermo, impronta, RADICE, vociDelloZip } from "../strumenti/comune";
-import { ESEGUI, ESEGUI_CON_DEBUG, RIGA_DEL_PUNTO_D_ARRESTO } from "../src/piano";
+import { ESEGUI, ESEGUI_CON_DEBUG, RIGA_DEL_PASSO_PASSO, RIGA_DEL_PUNTO_D_ARRESTO, rigaDellaFermata } from "../src/piano";
 import { PREVISTE } from "./conteggio";
 
 const { values: opzioni } = parseArgs({
@@ -33,8 +33,11 @@ const { values: opzioni } = parseArgs({
 
 /** I denominatori, dichiarati prima della corsa: le chiamate a `prova` senza editor, e quelle in più con l'editor. */
 const PROVE_SENZA_EDITOR = 25;
-const PROVE_DELL_EDITOR = 28;
-const TEST_ATTESI = 24;
+const PROVE_DELL_EDITOR = 31;
+const TEST_ATTESI = 27;
+/** Le prove dell'editor che un sistema scrive nel rapporto senza contarle (limiti dichiarati nel README): su macOS il cursore
+ *  nel terminale al secondo passo passo, su Linux la fine del passo passo nel terminale «Passo passo». */
+const nonContate = (sistema: string): number => (sistema === "darwin" || sistema === "linux" ? 1 : 0);
 /** Le icone col triangolo di esecuzione, per famiglie di codicon: la riproduzione (`play`, `play-circle`), l'esecuzione (`run`,
  *  `run-all`, `run-above`…), l'avvio, la continuazione e il riavvio del debug, il triangolo col bug (`debug-alt`), l'esecuzione
  *  dei notebook e delle prove, i triangoli a destra e a sinistra; anche con un modificatore (`~spin`). Un'icona nuova di una
@@ -273,13 +276,13 @@ const sondeDelConteggio = esegui(["bun", join(RADICE, "prove", "conteggio.ts"), 
 console.log(sondeDelConteggio.testo.trim());
 prova("il conteggio dei rapporti: ogni ramo rosso si accende da solo, il verde resta verde", sondeDelConteggio.uscita === 0 && /^ESITO: VERDE/m.test(sondeDelConteggio.testo) && /^sonde: \d+ \(\d+ verdi, \d+ rami rossi, \d+ fermi[^)]*\); sbagliate 0;/m.test(sondeDelConteggio.testo), sondeDelConteggio.testo);
 // Le prove che il conteggio attende per ogni sistema contro quelle che questa prova dichiara per la corsa (col pacchetto dato,
-// quindi senza la costruzione; su macOS una in meno, la prova del cursore nel terminale riusato, che lì non si conta).
-const dellaCorsa = (sistema: string): number => PROVE_SENZA_EDITOR - 1 + PROVE_DELL_EDITOR - (sistema === "darwin" ? 1 : 0);
+// quindi senza la costruzione; su macOS e su Linux una in meno, scritta nel rapporto senza contarla: nonContate).
+const dellaCorsa = (sistema: string): number => PROVE_SENZA_EDITOR - 1 + PROVE_DELL_EDITOR - nonContate(sistema);
 const conteggioDiverso = (previste: Record<string, number>): string[] => {
   const d = differenze(Object.keys(previste), ["win32", "linux", "darwin"]);
   return [...d.soloA.map((s) => `${s}: sistema in più`), ...d.soloB.map((s) => `${s}: manca`), ...Object.entries(previste).filter(([s, n]) => !d.soloA.includes(s) && n !== dellaCorsa(s)).map(([s, n]) => `${s}: ${n}, dichiarate ${dellaCorsa(s)}`)];
 };
-console.log(`prove della corsa: ${PROVE_SENZA_EDITOR - 1} senza editor + ${PROVE_DELL_EDITOR} con l'editor (su macOS una in meno); attese dal conteggio ${Object.entries(PREVISTE).map(([s, n]) => `${s} ${n}`).join(", ")}`);
+console.log(`prove della corsa: ${PROVE_SENZA_EDITOR - 1} senza editor + ${PROVE_DELL_EDITOR} con l'editor (su macOS e su Linux una in meno); attese dal conteggio ${Object.entries(PREVISTE).map(([s, n]) => `${s} ${n}`).join(", ")}`);
 prova("il conteggio attende per ogni sistema le prove che questa prova dichiara per la corsa", conteggioDiverso(PREVISTE).length === 0, conteggioDiverso(PREVISTE).join("; "));
 mutazione("il conteggio che attende una prova in più su Linux e un sistema in più", 2, conteggioDiverso({ ...PREVISTE, linux: (PREVISTE.linux ?? 0) + 1, freebsd: 1 }), ["freebsd: sistema in più", `linux: ${(PREVISTE.linux ?? 0) + 1}, dichiarate ${dellaCorsa("linux")}`]);
 
@@ -385,7 +388,7 @@ async function nellEditor(eseguibile: string): Promise<void> {
     barraConUnFile?: { voci: string[] };
     leggi?: { domandaVista: boolean; terminaleAttivo?: string; titoloAttivo?: string; testo?: string };
     errore?: { testo: string; problemi: { riga: number; gravita: number; fonte?: string; messaggio: string }[]; cursore: number | null; programmaNato: boolean };
-    passo?: Fermo & { terminale: string | null; fermoPrima: boolean; finito?: boolean; testo?: string; barra?: { voci: string[] }; icone?: { nome: string; icona: string | null }[] };
+    passo?: Fermo & { terminale: string | null; fermoPrima: boolean; finito?: boolean; testo?: string; barra?: { voci: string[] }; barraDopo?: { voci: string[] }; icone?: { nome: string; icona: string | null }[] };
     inizio?: { sessione: boolean; testo?: string };
     senzaFermarti?: { sessione: boolean; fermo: boolean; testo?: string };
     lenti?: { titolo: string; comando: string; riga: number }[];
@@ -416,6 +419,24 @@ async function nellEditor(eseguibile: string): Promise<void> {
   prova("passo passo: il terminale del debugger si apre e il programma aspetta l'ingresso", e.passo?.terminale !== null && e.passo?.terminale !== undefined && e.passo?.fermoPrima === false, JSON.stringify(e.passo));
   prova("passo passo: con l'ingresso 21 si ferma sulla riga 8 con n = 21", e.passo?.fermo === true && e.passo?.riga === 8 && e.passo?.n === "21", JSON.stringify(e.passo));
   prova("passo passo: continuando scrive 42 e la sessione finisce", e.passo?.finito === true && /42/.test(e.passo?.testo ?? ""), JSON.stringify(e.passo));
+  // Il terminale del programma del passo passo: solo righe dell'estensione e del programma. Fuori da Linux è «Programma C», con
+  // le righe della compilazione e la fine; la riga di comando del lanciatore di lldb e la riga di una shell che aspetta un
+  // comando non ci sono.
+  const delPasso = e.passo?.testo ?? "";
+  const sporcizia = /lldb-dap|--launch-target|--comm-file|^\s*\$\s*$|[>$#]\s*$/m;
+  const linux = process.platform === "linux";
+  prova(
+    "passo passo: il terminale del programma senza la riga di comando del debugger né una shell che aspetta un comando" + (linux ? " («Passo passo»)" : ", ed è «Programma C» con le righe della compilazione"),
+    !sporcizia.test(delPasso.trimEnd()) && (linux ? e.passo?.terminale === "Passo passo" : e.passo?.terminale === "Programma C" && delPasso.includes("Compilo leggi.c con ") && delPasso.includes(RIGA_DEL_PASSO_PASSO)),
+    delPasso,
+  );
+  if (linux) {
+    // Su Linux il programma del passo passo scrive nel dispositivo del terminale «Passo passo», che non ha una fine sua.
+    limiti.push(`Linux, passo passo: la fine «Il programma è finito» non c'è nel terminale «Passo passo» (${/Il programma è finito/.test(delPasso) ? "c'è" : "non c'è"})`);
+    console.log(`NOTA  limite dichiarato: ${limiti.at(-1)}`);
+  } else {
+    prova("passo passo: alla fine il terminale dice com'è finito, come «Esegui»", delPasso.includes("(finito: uscita 0)") && delPasso.includes("Il programma è finito. Per eseguirlo di nuovo: «Esegui», sopra il codice."), delPasso);
+  }
   prova("F5 senza punti d'arresto: nessun debugger, il programma nel terminale «Programma C» con l'ingresso 21 scrive 42", e.inizio?.sessione === false && /21\s*\r?\n\s*42/.test(e.inizio?.testo ?? "") && (e.inizio?.testo ?? "").includes("(finito: uscita 0)"), JSON.stringify(e.inizio));
   prova("Ctrl+F5 col punto d'arresto: nessun debugger, non si ferma, scrive 42", e.senzaFermarti?.sessione === false && e.senzaFermarti?.fermo === false && /21\s*\r?\n\s*42/.test(e.senzaFermarti?.testo ?? ""), JSON.stringify(e.senzaFermarti));
   prova("il file da solo: la riga prima del programma dice di scrivere lì ciò che legge", leggi.includes("(se legge qualcosa, scrivilo qui e premi Invio):"), leggi);
@@ -430,7 +451,8 @@ async function nellEditor(eseguibile: string): Promise<void> {
   // documento senza nome nessuna. Il terminale «Programma C» senza l'icona del triangolo.
   const vociConUnFile = e.barraConUnFile?.voci ?? [];
   prova("la barra con un file .c: la sola riga del punto d'arresto, nessun triangolo", vociConUnFile.length === 1 && vociConUnFile[0] === RIGA_DEL_PUNTO_D_ARRESTO && (vociConUnFile.join(" ").match(TRIANGOLI)?.length ?? 0) === 0, JSON.stringify(e.barraConUnFile));
-  prova("la barra durante il passo passo: la riga non c'è", e.passo?.barra !== undefined && e.passo.barra.voci.length === 0, JSON.stringify(e.passo?.barra));
+  prova("la barra durante la fermata: la sola riga della fermata, coi tasti, nessun triangolo", (e.passo?.barra?.voci ?? []).join("|") === rigaDellaFermata(8) && triangoliIn(rigaDellaFermata(8)) === 0, JSON.stringify(e.passo?.barra));
+  prova("la barra dopo il passo passo: la riga della fermata sparita, di nuovo la sola riga del punto d'arresto", (e.passo?.barraDopo?.voci ?? []).join("|") === RIGA_DEL_PUNTO_D_ARRESTO, JSON.stringify(e.passo?.barraDopo));
   prova("la barra su un documento C senza nome: la riga non c'è", e.senzaNome?.schema === "untitled" && e.senzaNome.barra?.voci.length === 0, JSON.stringify(e.senzaNome));
   prova("il terminale «Programma C» ha l'icona del terminale, non un triangolo", e.ciao?.icona === "terminal", String(e.ciao?.icona));
   const icone = e.passo?.icone ?? [];
@@ -451,16 +473,9 @@ async function nellEditor(eseguibile: string): Promise<void> {
   );
   const avvisi = e.avvisi?.testo ?? "";
   prova("trenta avvisi del compilatore: il terminale li mostra e il programma parte", (avvisi.match(/warning:/g) ?? []).length === 30 && avvisi.includes("Partito nonostante gli avvisi") && avvisi.includes("(finito: uscita 0)"), avvisi.slice(-1500));
-  // La premessa della prova del passo passo di nuovo, per sistema. Su Windows e macOS il terminale lo apre lldb-dap e l'editor
-  // lo riusa: se ne apre uno nuovo, la prova non dice nulla del riuso. Su Linux l'estensione rifà il terminale «Passo passo» a
-  // ogni avvio (extension.ts, terminaleDelPassoPasso): lì il terminale è nuovo, e se non si apre la prova non dice nulla.
-  // In tutti e due i casi la prova non si conta, e l'esito è FERMO.
-  // Su macOS la premessa (l'editor riusa il terminale del debugger) non è misurata: si scrive nel rapporto senza fermare.
-  const terminaleNuovoAtteso = process.platform === "linux";
-  if (process.platform === "darwin") {
-    limiti.push(`macOS, premessa non misurata del passo passo di nuovo: terminale nuovo ${String(e.riuso?.nuovoTerminale)} (atteso il riuso, come su Windows)`);
-    console.log(`NOTA  premessa non misurata: ${limiti.at(-1)}`);
-  } else if (e.riuso?.nuovoTerminale !== terminaleNuovoAtteso) premesseMancanti.push(`passo passo di nuovo: ${terminaleNuovoAtteso ? "su Linux il terminale «Passo passo» non si è rifatto" : "l'editor non ha riusato il terminale del debugger"} (${JSON.stringify(e.riuso)})`);
+  // La premessa della prova del passo passo di nuovo: l'estensione rifà a ogni avvio il terminale del programma («Programma C»,
+  // su Linux «Passo passo»): se non si apre, la prova non dice nulla, non si conta, e l'esito è FERMO.
+  if (e.riuso?.nuovoTerminale !== true) premesseMancanti.push(`passo passo di nuovo: il terminale del programma non si è rifatto (${JSON.stringify(e.riuso)})`);
   // Il controllo della digitazione deve sporcare il file col fuoco nel file, se no la prova dopo non discrimina.
   const cursoreNelTerminale = e.riuso?.controllo === true && e.riuso?.sporco === false;
   if (process.platform === "darwin") {
@@ -479,8 +494,7 @@ async function nellEditor(eseguibile: string): Promise<void> {
 let versioneDellEditor: string | null = null;
 if (opzioni.editor !== undefined) await nellEditor(opzioni.editor);
 
-// Su macOS la prova del cursore nel terminale riusato si scrive senza contarla (limite dichiarato nel README).
-const provePreviste = PROVE_SENZA_EDITOR - (opzioni.pacchetto !== undefined ? 1 : 0) + (opzioni.editor !== undefined ? PROVE_DELL_EDITOR - (process.platform === "darwin" ? 1 : 0) : 0);
+const provePreviste = PROVE_SENZA_EDITOR - (opzioni.pacchetto !== undefined ? 1 : 0) + (opzioni.editor !== undefined ? PROVE_DELL_EDITOR - nonContate(process.platform) : 0);
 console.log(`prove: ${fatte}/${provePreviste}, fallite ${fallite.length}${opzioni.editor !== undefined ? "" : "; l'editor non è stato aperto"}`);
 const esito = fatte !== provePreviste || premesseMancanti.length > 0 ? "FERMO" : fallite.length > 0 ? "ROSSO" : "VERDE";
 if (opzioni.rapporto !== undefined) {
