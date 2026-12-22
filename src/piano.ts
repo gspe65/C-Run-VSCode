@@ -25,7 +25,10 @@ export const MANCA_IL_COMPILATORE = "Non trovo un compilatore C (clang, gcc o cc
 export const mancaLEstensioneDelDebug = (id: string) => `Per andare passo passo serve l'estensione «LLDB DAP» (${id}): installala dal pannello Estensioni.`;
 export const MANCA_LLDB_DAP = "Per andare passo passo serve il programma lldb-dap, che non trovo: scrivi dove sta nell'impostazione «lldb-dap.executable-path», o mettilo nel PATH dell'editor; se usi un ambiente portabile, apri l'editor dal suo collegamento.";
 
-export type Piano = { come: "makefile" | "file"; cartella: string; comando: string[]; descrizione: string; programma?: string };
+/** «Esegui» o «Esegui con debug» chiesti mentre un programma è in debug (dal menu o dalla vista del debug dell'editor). */
+export const GIA_IN_DEBUG = "Un programma è già in debug: F5 continua, Maiusc+F5 lo ferma. Poi puoi eseguirlo di nuovo.";
+
+export type Piano = { come: "makefile" | "file";cartella: string; comando: string[]; descrizione: string; programma?: string };
 
 /** Come si compila il file: col Makefile della sua cartella, se c'è, o il file da solo. Per il passo passo il Makefile
  *  riceve il compilatore scelto (`CC=`), perché il debugger ferma solo i programmi che sa leggere. `-B` rifà tutto: i

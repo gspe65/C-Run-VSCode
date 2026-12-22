@@ -3,7 +3,7 @@
 //
 // I passi: il progetto col Makefile; il file da solo con l'ingresso 21; un errore messo apposta; F5 con un punto di interruzione e
 // l'ingresso (il passo passo); F5 senza punti di interruzione e Ctrl+F5 col punto (nessun debugger); di nuovo F5 col punto, nel
-// terminale riusato; trenta avvisi del compilatore; un documento C senza nome; un file C accanto a una pagina. Lo stato delle
+// terminale riusato; trenta avvisi del compilatore; un programma di due file con uno da salvare, e due clic insieme; un documento C senza nome; un file C accanto a una pagina. Lo stato delle
 // voci della barra lo dà il comando c-run.statoDellaBarra. I comandi si chiamano per nome: le scorciatoie F5 e Ctrl+F5 le
 // guarda prova.ts nel manifesto.
 
@@ -149,6 +149,11 @@ exports.run = async () => {
     // I comandi sopra il codice durante la fermata, come li dà l'estensione all'editor.
     esiti.passo.lentiFermo = ((await vscode.commands.executeCommand("vscode.executeCodeLensProvider", leggi.document.uri, 100)) ?? []).filter((l) => l.command).length;
     Object.assign(esiti.passo, await fermoSu(sessione));
+    // «Esegui» chiesto durante la fermata (dal menu o dalla vista del debug): nessun avvio sopra quello fermo.
+    const primaDellAvvio = aperti.length;
+    await vscode.commands.executeCommand("c-run.eseguiSenzaFermarti");
+    await pausa(1500);
+    esiti.passo.avvioInDebug = { terminaliNuovi: aperti.length - primaDellAvvio, sessioneAttiva: vscode.debug.activeDebugSession !== undefined, terminaleVivo: delDebug?.exitStatus === undefined };
     await sessione.customRequest("continue", { threadId: esiti.passo.threadId });
   }
   esiti.passo.finito = await Promise.race([fine1.then(() => true), pausa(15000).then(() => false)]);
@@ -238,7 +243,25 @@ exports.run = async () => {
   esiti.avvisi = { testo: await testoDel(programmaC()) };
   salva();
 
-  // 8. Un documento C senza nome (non sul disco): i comandi della barra non ci sono.
+  // 8. Un programma di due file: utils.c cambiato e non salvato, «Esegui» da main.c. Il programma deve fare ciò che si legge
+  // nell'editor (7 per 3 al posto di 7 per 2). Poi due clic insieme su «Esegui»: un terminale solo.
+  const utils = await apri("due", "utils.c");
+  const riga8 = utils.document.getText().split("\n").findIndex((r) => r.includes("* 2"));
+  const colonna8 = utils.document.lineAt(riga8).text.indexOf("* 2") + 2;
+  await utils.edit((b) => b.replace(new vscode.Range(riga8, colonna8, riga8, colonna8 + 1), "3"));
+  const sporcoPrima = utils.document.isDirty;
+  await apri("due", "main.c");
+  await vscode.commands.executeCommand("c-run.eseguiSenzaFermarti");
+  await attendi(async () => (await testoDel(programmaC())).includes("(finito:"), 30000);
+  esiti.dueFile = { sporcoPrima, sporcoDopo: utils.document.isDirty, testo: await testoDel(programmaC()) };
+  await apri("due", "main.c");
+  aperti.length = 0;
+  await Promise.all([vscode.commands.executeCommand("c-run.eseguiSenzaFermarti"), vscode.commands.executeCommand("c-run.eseguiSenzaFermarti")]);
+  await attendi(async () => (await testoDel(programmaC())).includes("(finito:"), 30000);
+  esiti.dueClic = { terminali: aperti.length, testo: await testoDel(programmaC()) };
+  salva();
+
+  // 9. Un documento C senza nome (non sul disco): i comandi della barra non ci sono.
   await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   await vscode.window.showTextDocument(await vscode.workspace.openTextDocument({ language: "c", content: "int main(void) { return 0; }\n" }));
   await pausa(500);
@@ -247,7 +270,7 @@ exports.run = async () => {
   await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
   salva();
 
-  // 9. Un file C aperto accanto a una pagina che non è un file di testo, con la pagina davanti: le voci della barra nominano
+  // 10. Un file C aperto accanto a una pagina che non è un file di testo, con la pagina davanti: le voci della barra nominano
   // il file C. Il controllo: chiuso il file C, con la sola pagina, le voci non ci sono.
   await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   const ed9 = await apri("ciao", "main.c");
