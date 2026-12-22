@@ -10,6 +10,9 @@
 //   scrive che quello manca per dichiarazione, e la nota della release lo dice. Mai più di un sistema mancante: con `togli`
 //   insieme (sullo stesso sistema o su un altro) vince `togli`, e il conteggio è rosso.
 //
+// Un difetto noto di un sistema (NOTI) sta scritto qui, con le prove che può far fallire e la frase che la nota della release
+// ne dice: un'altra prova rossa su quel sistema, o una di quelle su un altro, resta un rosso.
+//
 //   bun prove/conteggio.ts --cartella <rapporti> --sha256 <impronta> [--togli <s>] [--senza-macchina <s>] [--riassunto <file>]
 //   bun prove/conteggio.ts --matrice [--togli <s>] [--senza-macchina <s>] [--uscita <file>]     la matrice della corsa
 //   bun prove/conteggio.ts --nota <file> --riassunto <file> --file <pacchetto> --sha256 <impronta> --corsa <numero>
@@ -28,20 +31,35 @@ import { parseArgs } from "node:util";
 import { differenze, fermo } from "../strumenti/comune";
 
 /** I sistemi su cui la prova con l'editor deve girare, come li chiama Node, con le prove attese per ciascuno sul pacchetto
- *  della corsa: 24 senza editor (la costruzione non si conta) più 32 con l'editor; su macOS una in meno, la prova del cursore
+ *  della corsa: 24 senza editor (la costruzione non si conta) più 35 con l'editor; su macOS una in meno, la prova del cursore
  *  nel terminale del secondo passo passo, che lì si scrive nel rapporto senza contarla (limite dichiarato nel README); su
  *  Linux una in meno, la fine del passo passo nel terminale «Passo passo», scritta allo stesso modo. La prova confronta
  *  questi numeri con i suoi (prove/prova.ts). */
-export const PREVISTE: Record<string, number> = { win32: 56, linux: 55, darwin: 55 };
+export const PREVISTE: Record<string, number> = { win32: 59, linux: 58, darwin: 58 };
 export const SISTEMI = Object.keys(PREVISTE);
 /** I nomi della matrice della corsa, il sistema che Node riporta e la macchina delle Actions. */
 const DELLA_CORSA: Record<string, { sistema: string; os: string }> = { windows: { sistema: "win32", os: "windows-latest" }, linux: { sistema: "linux", os: "ubuntu-latest" }, macos: { sistema: "darwin", os: "macos-latest" } };
+/** I difetti noti, per sistema: le sole prove che possono fallire (coi loro nomi in prove/prova.ts) e la frase della nota. */
+export const NOTI: Record<string, { prove: string[]; frase: string }> = {
+  linux: {
+    prove: [
+      "passo passo: con l'ingresso 21 si ferma sulla riga 8 con n = 21",
+      "passo passo: continuando scrive 42 e la sessione finisce",
+      "la barra durante la fermata: la sola riga della fermata, coi tasti, nessun triangolo",
+      "durante la fermata nessun comando sopra il codice (l'unico triangolo è «Continua» del debug); dopo, di nuovo i due",
+      "la barra dopo il passo passo: la riga della fermata sparita, di nuovo la sola riga del punto di interruzione",
+      "durante la fermata «Esegui» non avvia un altro programma sopra",
+      "passo passo di nuovo: con l'ingresso 21 si ferma sulla riga 8 con n = 21",
+    ],
+    frase: "lì «Esegui con debug» con lldb 21 non si ferma ai punti di interruzione dopo che il programma ha letto un ingresso. È un difetto noto, ancora da correggere; «Esegui» funziona",
+  },
+};
 /** I nomi dei sistemi nella nota della release. */
 const NOMI: Record<string, string> = { win32: "Windows", linux: "Ubuntu", darwin: "macOS" };
 
 type Rapporto = { sistema: string; editor: string | null; versioneDellEditor?: string | null; pacchetto: { sha256: string }; fatte: number; previste: number; fallite: string[]; esito: string };
 export type Dichiarazioni = { togli: string; senzaMacchina: string };
-export type Riassunto = { provati: { sistema: string; prove: number }[]; mancante: string | null; versione: string };
+export type Riassunto = { provati: { sistema: string; prove: number; fallite?: number }[]; mancante: string | null; versione: string };
 export type Esito = { rossi: string[]; fermi: string[]; riassunto?: Riassunto };
 
 /** Le dichiarazioni coi nomi di Node, o il motivo per cui non si leggono. */
@@ -76,7 +94,10 @@ export function esitoDelConteggio(rapporti: { f: string; r: Rapporto }[], atteso
   for (const s of diff.soloB) rossi.push(`manca il rapporto di ${s}`);
   for (const { f, r } of rapporti) {
     if (r.esito === "FERMO") fermi.push(`${f}: esito FERMO, la prova non ha potuto misurare`);
-    else if (r.esito !== "VERDE") rossi.push(`${f}: esito ${r.esito}${r.fallite.length > 0 ? ` (${r.fallite.join("; ")})` : ""}`);
+    else if (r.esito !== "VERDE") {
+      const fuori = r.fallite.filter((x) => !(NOTI[r.sistema]?.prove ?? []).includes(x));
+      if (fuori.length > 0 || r.fallite.length === 0) rossi.push(`${f}: esito ${r.esito}${fuori.length > 0 ? ` (${fuori.join("; ")})` : ""}`);
+    } else if (r.fallite.length > 0) rossi.push(`${f}: esito VERDE con ${r.fallite.length} prove fallite`);
     if (r.esito !== "FERMO" && r.fatte !== r.previste) rossi.push(`${f}: prove ${r.fatte} su ${r.previste}`);
     if (PREVISTE[r.sistema] !== undefined && r.previste !== PREVISTE[r.sistema]) rossi.push(`${f}: prove previste ${r.previste}, attese per ${r.sistema} ${PREVISTE[r.sistema]}`);
     if (r.editor === null) rossi.push(`${f}: l'editor non è stato aperto`);
@@ -86,7 +107,10 @@ export function esitoDelConteggio(rapporti: { f: string; r: Rapporto }[], atteso
   if (versioni.includes("")) rossi.push(`la versione dell'editor manca in ${rapporti.filter((y) => !y.r.versioneDellEditor).map((y) => y.f).join(", ")}`);
   else if (versioni.length > 1) rossi.push(`versioni dell'editor diverse: ${versioni.sort().join(", ")}`);
   if (rossi.length > 0 || fermi.length > 0) return { rossi, fermi };
-  const provati = attesi.map((s) => ({ sistema: s, prove: rapporti.find((y) => y.r.sistema === s)!.r.fatte }));
+  const provati = attesi.map((s) => {
+    const { fatte, fallite } = rapporti.find((y) => y.r.sistema === s)!.r;
+    return fallite.length > 0 ? { sistema: s, prove: fatte, fallite: fallite.length } : { sistema: s, prove: fatte };
+  });
   return { rossi, fermi, riassunto: { provati, mancante: x.senza ?? null, versione: versioni[0]! } };
 }
 
@@ -98,9 +122,12 @@ export function testoDellaRelease(nota: string, r: Riassunto, c: { file: string;
   if (nomi.join() !== attesi.join() || (r.mancante !== null && !SISTEMI.includes(r.mancante))) throw new Error(`il riassunto non torna: provati ${nomi.join(", ")}, mancante ${r.mancante}`);
   if (r.versione.trim() === "" || r.provati.some((p) => !(p.prove > 0))) throw new Error(`il riassunto non torna: versione «${r.versione}», prove ${r.provati.map((p) => p.prove).join(", ")}`);
   for (const [nome, valore] of Object.entries(c)) if (valore.trim() === "") throw new Error(`manca ${nome}`);
-  const parti = r.provati.map((p, i) => `${NOMI[p.sistema]} (${p.prove}${i === 0 ? " prove verdi" : ""})`);
-  const elenco = parti.length === 3 ? `${parti[0]}, ${parti[1]} e ${parti[2]}` : `${parti[0]} e ${parti[1]}`;
-  const dove = r.mancante === null ? `su ${elenco}.` : `su ${elenco}; su ${NOMI[r.mancante]} non è stato provato, perché GitHub non ha dato la macchina per la prova.`;
+  const conDifetto = r.provati.filter((p) => (p.fallite ?? 0) > 0);
+  if (conDifetto.some((p) => NOTI[p.sistema] === undefined) || conDifetto.length === r.provati.length) throw new Error(`il riassunto non torna: prove fallite senza un difetto noto (${conDifetto.map((p) => p.sistema).join(", ")})`);
+  const parti = r.provati.filter((p) => !conDifetto.includes(p)).map((p, i) => `${NOMI[p.sistema]} (${p.prove}${i === 0 ? " prove verdi" : ""})`);
+  const elenco = parti.length > 1 ? `${parti.slice(0, -1).join(", ")} e ${parti.at(-1)}` : parti[0]!;
+  const noti = conDifetto.map((p) => `; su ${NOMI[p.sistema]} le prove verdi sono ${p.prove - p.fallite!} su ${p.prove}: ${NOTI[p.sistema]!.frase}`).join("");
+  const dove = `su ${elenco}${noti}${r.mancante === null ? "" : `; su ${NOMI[r.mancante]} non è stato provato, perché GitHub non ha dato la macchina per la prova`}.`;
   const paragrafo = `Il pacchetto \`${c.file}\` è stato costruito una volta sola dalla corsa ${c.corsa} delle GitHub Actions di questo repository, all'etichetta \`${c.etichetta}\` (commit \`${c.commit.slice(0, 7)}\`), sha256 \`${c.sha256}\`. Lo stesso file è stato provato con VSCodium ${r.versione} ${dove} Porta l'attestazione della sua provenienza:`;
   return `${nota.trimEnd()}\n\n${paragrafo}\n\n\`\`\`\ngh attestation verify ${c.file} -R ${c.repository}\n\`\`\`\n`;
 }
@@ -118,15 +145,23 @@ function sonde(): number {
   const buono = (sistema: string): Rapporto => ({ sistema, editor: "VSCodium", versioneDellEditor: VERSIONE, pacchetto: { sha256: IMPRONTA }, fatte: PREVISTE[sistema]!, previste: PREVISTE[sistema]!, fallite: [], esito: "VERDE" });
   const tre = () => SISTEMI.map(buono);
   const nessuna: Dichiarazioni = { togli: "", senzaMacchina: "" };
-  const corsa = { file: "C-Run-9.9.9.vsix", sha256: IMPRONTA, corsa: "123", etichetta: "v9.9.9", commit: "0123456789abcdef", repository: "gspe65/C-Run-VSCode" };
+  const corsa = { file: "C-Run-9.9.9.vsix", sha256: IMPRONTA, corsa: "123", etichetta: "v9.9.9", commit: "0123456789abcdef", repository: "gilan65/C-Run-VSCode" };
   const NOTA = "Che cosa cambia.\n";
-  const coda = (dove: string) => `Che cosa cambia.\n\nIl pacchetto \`C-Run-9.9.9.vsix\` è stato costruito una volta sola dalla corsa 123 delle GitHub Actions di questo repository, all'etichetta \`v9.9.9\` (commit \`0123456\`), sha256 \`${IMPRONTA}\`. Lo stesso file è stato provato con VSCodium ${VERSIONE} ${dove} Porta l'attestazione della sua provenienza:\n\n\`\`\`\ngh attestation verify C-Run-9.9.9.vsix -R gspe65/C-Run-VSCode\n\`\`\`\n`;
+  const coda = (dove: string) => `Che cosa cambia.\n\nIl pacchetto \`C-Run-9.9.9.vsix\` è stato costruito una volta sola dalla corsa 123 delle GitHub Actions di questo repository, all'etichetta \`v9.9.9\` (commit \`0123456\`), sha256 \`${IMPRONTA}\`. Lo stesso file è stato provato con VSCodium ${VERSIONE} ${dove} Porta l'attestazione della sua provenienza:\n\n\`\`\`\ngh attestation verify C-Run-9.9.9.vsix -R gilan65/C-Run-VSCode\n\`\`\`\n`;
   const P = PREVISTE;
+  const [nota1, nota2] = NOTI.linux!.prove as [string, string];
+  const conFallite = (sistema: string, fallite: string[]) => tre().map((r) => (r.sistema === sistema ? { ...r, fallite, esito: "ROSSO" } : r));
   type Caso = { nome: string; rapporti: Rapporto[]; d?: Dichiarazioni; rossi?: string[]; fermi?: string[]; testo?: string };
   const casi: Caso[] = [
     { nome: "i tre rapporti verdi", rapporti: tre(), testo: coda(`su Windows (${P.win32} prove verdi), Ubuntu (${P.linux}) e macOS (${P.darwin}).`) },
     { nome: "senza_macchina macos e gli altri due verdi", rapporti: tre().filter((r) => r.sistema !== "darwin"), d: { togli: "", senzaMacchina: "macos" }, testo: coda(`su Windows (${P.win32} prove verdi) e Ubuntu (${P.linux}); su macOS non è stato provato, perché GitHub non ha dato la macchina per la prova.`) },
     { nome: "senza_macchina windows e gli altri due verdi", rapporti: tre().filter((r) => r.sistema !== "win32"), d: { togli: "", senzaMacchina: "windows" }, testo: coda(`su Ubuntu (${P.linux} prove verdi) e macOS (${P.darwin}); su Windows non è stato provato, perché GitHub non ha dato la macchina per la prova.`) },
+    { nome: "Linux col difetto noto", rapporti: conFallite("linux", [nota1, nota2]), testo: coda(`su Windows (${P.win32} prove verdi) e macOS (${P.darwin}); su Ubuntu le prove verdi sono ${P.linux! - 2} su ${P.linux}: ${NOTI.linux!.frase}.`) },
+    { nome: "Linux col difetto noto e senza_macchina macos", rapporti: conFallite("linux", [nota1]).filter((r) => r.sistema !== "darwin"), d: { togli: "", senzaMacchina: "macos" }, testo: coda(`su Windows (${P.win32} prove verdi); su Ubuntu le prove verdi sono ${P.linux! - 1} su ${P.linux}: ${NOTI.linux!.frase}; su macOS non è stato provato, perché GitHub non ha dato la macchina per la prova.`) },
+    { nome: "Linux col difetto noto e un'altra prova rossa", rapporti: conFallite("linux", [nota1, "x"]), rossi: ["rapporto-linux.json: esito ROSSO (x)"] },
+    { nome: "il difetto di Linux su Windows", rapporti: conFallite("win32", [nota1]), rossi: [`rapporto-win32.json: esito ROSSO (${nota1})`] },
+    { nome: "un rapporto rosso senza prove fallite, su Linux", rapporti: conFallite("linux", []), rossi: ["rapporto-linux.json: esito ROSSO"] },
+    { nome: "un rapporto verde con una prova fallita", rapporti: tre().map((r) => (r.sistema === "linux" ? { ...r, fallite: [nota1] } : r)), rossi: ["rapporto-linux.json: esito VERDE con 1 prove fallite"] },
     { nome: "un rapporto mancante senza dichiarazione", rapporti: tre().filter((r) => r.sistema !== "darwin"), rossi: ["manca il rapporto di darwin"] },
     { nome: "togli macos", rapporti: tre().filter((r) => r.sistema !== "darwin"), d: { togli: "macos", senzaMacchina: "" }, rossi: ["darwin tolto dalla matrice apposta: il conteggio deve dire rosso", "manca il rapporto di darwin"] },
     { nome: "togli linux, col rapporto che c'è lo stesso", rapporti: tre(), d: { togli: "linux", senzaMacchina: "" }, rossi: ["linux tolto dalla matrice apposta: il conteggio deve dire rosso"] },
@@ -189,6 +224,7 @@ function sonde(): number {
       { provati: [{ sistema: "win32", prove: 1 }], mancante: null, versione: VERSIONE },
       { provati: [{ sistema: "win32", prove: 1 }, { sistema: "linux", prove: 1 }], mancante: null, versione: VERSIONE },
       { provati: [{ sistema: "win32", prove: 1 }, { sistema: "linux", prove: 1 }, { sistema: "darwin", prove: 1 }], mancante: null, versione: "" },
+      { provati: [{ sistema: "win32", prove: 2, fallite: 1 }, { sistema: "linux", prove: 1 }, { sistema: "darwin", prove: 1 }], mancante: null, versione: VERSIONE },
     ];
     const rifiutati = rotti.filter((r) => {
       try {

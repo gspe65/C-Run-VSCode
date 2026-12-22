@@ -10,7 +10,7 @@ import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs
 import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, extname, isAbsolute, join } from "node:path";
 import * as vscode from "vscode";
-import { ESEGUI, ESEGUI_CON_DEBUG, inCornice, fuoriDalleCornici, MANCA_LLDB_DAP, RIGA_DEL_PASSO_PASSO, rigaDellaFermata, comandoDelTerminale, comandoDelTerminaleDelGdb, comandoPerChiudereLAlbero, compilatoreDiRipiego, configurazioneDelGdb, debuggerPer, MANCA_IL_COMPILATORE, MANCA_MAKE, mancaLEstensioneDelDebug, mancaLEstensioneDelGdb, PASSO_PASSO_SENZA_TERMINALE, pianoDiCompilazione, programmaNato, RIGA_DEL_FIGLIO, RIGA_DEL_PUNTO_D_ARRESTO, rigaDelRipiego, righeDellaCompilazione, righeNonScritte, rigaDelPassoPassoImpossibile, rigaDelRifiuto, scegliCompilatore, scriviLeRighe, segnalazioniDi, terminaleNonAperto, togliLeRighe, TTY_NON_ARRIVATO, usaFork, type Piano, type Riga, type Segnalazione } from "./piano";
+import { ESEGUI, ESEGUI_CON_DEBUG, GIA_IN_DEBUG, inCornice, fuoriDalleCornici, MANCA_LLDB_DAP, RIGA_DEL_PASSO_PASSO, rigaDellaFermata, comandoDelTerminale, comandoDelTerminaleDelGdb, comandoPerChiudereLAlbero, compilatoreDiRipiego, configurazioneDelGdb, debuggerPer, MANCA_IL_COMPILATORE, MANCA_MAKE, mancaLEstensioneDelDebug, mancaLEstensioneDelGdb, PASSO_PASSO_SENZA_TERMINALE, pianoDiCompilazione, programmaNato, RIGA_DEL_FIGLIO, RIGA_DEL_PUNTO_D_ARRESTO, rigaDelRipiego, righeDellaCompilazione, righeNonScritte, rigaDelPassoPassoImpossibile, rigaDelRifiuto, scegliCompilatore, scriviLeRighe, segnalazioniDi, terminaleNonAperto, togliLeRighe, TTY_NON_ARRIVATO, usaFork, type Piano, type Riga, type Segnalazione } from "./piano";
 
 const NOME_DEL_TERMINALE = "Programma C";
 const ESTENSIONE_DEL_DEBUG = "llvm-vs-code-extensions.lldb-dap";
@@ -119,6 +119,8 @@ class Ponte implements vscode.DebugAdapter {
     this.lldb = spawn(eseguibile, [], { cwd: cartella, windowsHide: true });
     this.lldb.stdout.on("data", (d: Buffer) => this.arrivati(d));
     this.lldb.stderr.on("data", () => {});
+    // Un messaggio scritto mentre lldb-dap si chiude: la fine la dice «exit», qui l'errore non deve fermare l'estensione.
+    this.lldb.stdin.on("error", () => {});
     this.lldb.on("error", (e) => this.chiudi(`lldb-dap non parte: ${e.message}`));
     this.lldb.on("exit", () => this.chiudi());
   }
@@ -200,18 +202,40 @@ function fileCVisibile(): vscode.TextDocument | undefined {
   return eC(attivo) ? attivo : vscode.window.visibleTextEditors.find((e) => eC(e.document))?.document;
 }
 
-/** Il file C su cui lavorare, salvato. */
+/** Il file C su cui lavorare, salvato con gli altri file del programma aperti e modificati: i C e gli .h della sua cartella e il
+ *  suo Makefile. Il compilatore legge il disco: un file lasciato da salvare farebbe eseguire il programma di prima. */
 async function fileC(uri?: vscode.Uri): Promise<vscode.TextDocument | undefined> {
   const doc = uri !== undefined ? await vscode.workspace.openTextDocument(uri) : fileCVisibile();
   if (doc === undefined || doc.languageId !== "c" || doc.uri.scheme !== "file") {
     void vscode.window.showWarningMessage("Apri un file .c: i comandi compilano il programma del file aperto.");
     return undefined;
   }
-  if (doc.isDirty) await doc.save();
+  const cartella = dirname(doc.uri.fsPath).toLowerCase();
+  const delProgramma = (d: vscode.TextDocument): boolean =>
+    d.uri.scheme === "file" && dirname(d.uri.fsPath).toLowerCase() === cartella && ([".c", ".h"].includes(extname(d.uri.fsPath).toLowerCase()) || MAKEFILE.includes(basename(d.uri.fsPath)));
+  for (const d of vscode.workspace.textDocuments.filter((d) => d.isDirty && (d === doc || delProgramma(d)))) await d.save();
   return doc;
 }
 
-const haUnMakefile = (file: string): boolean => ["Makefile", "makefile", "GNUmakefile"].some((n) => existsSync(join(file, "..", n)));
+const MAKEFILE = ["Makefile", "makefile", "GNUmakefile"];
+const haUnMakefile = (file: string): boolean => MAKEFILE.some((n) => existsSync(join(file, "..", n)));
+
+/** Un avvio alla volta: un secondo clic mentre si compila non fa nulla, e durante una sessione di debug non se ne avvia un
+ *  altro sopra (il menu «Esegui» e la vista del debug dell'editor lo chiederebbero): si dice come andare avanti. */
+let avvioInCorso = false;
+async function unAvvioAllaVolta<T>(avvia: () => Promise<T>, senzaAvvio: T): Promise<T> {
+  if (avvioInCorso) return senzaAvvio;
+  if (vscode.debug.activeDebugSession !== undefined) {
+    void vscode.window.showInformationMessage(GIA_IN_DEBUG);
+    return senzaAvvio;
+  }
+  avvioInCorso = true;
+  try {
+    return await avvia();
+  } finally {
+    avvioInCorso = false;
+  }
+}
 
 /** I file del programma: il file da solo, o, col Makefile, i sorgenti C della sua cartella. */
 function fileDelProgramma(file: string): string[] {
@@ -306,19 +330,23 @@ async function esegui(doc: vscode.TextDocument): Promise<void> {
 
 /** «Esegui con debug» (sopra il codice, F5, «Avvia debug» del menu): con un punto di interruzione nei file del programma si ferma
  *  lì, se no esegue e basta. Vero se è partito il passo passo. */
-async function compilaEdEsegui(uri?: vscode.Uri): Promise<boolean> {
-  const doc = await fileC(uri);
-  if (doc === undefined) return false;
-  if (conPuntiDArresto(doc.uri.fsPath)) return passoPasso(doc);
-  await esegui(doc);
-  return false;
+function compilaEdEsegui(uri?: vscode.Uri): Promise<boolean> {
+  return unAvvioAllaVolta(async () => {
+    const doc = await fileC(uri);
+    if (doc === undefined) return false;
+    if (conPuntiDArresto(doc.uri.fsPath)) return passoPasso(doc);
+    await esegui(doc);
+    return false;
+  }, false);
 }
 
 /** «▷ Esegui» (sopra il codice, Ctrl+F5, «Esegui senza debug» del menu): compila ed esegue senza fermarsi, anche coi punti
  *  di interruzione. */
-async function eseguiSenzaFermarti(uri?: vscode.Uri): Promise<void> {
-  const doc = await fileC(uri);
-  if (doc !== undefined) await esegui(doc);
+function eseguiSenzaFermarti(uri?: vscode.Uri): Promise<void> {
+  return unAvvioAllaVolta(async () => {
+    const doc = await fileC(uri);
+    if (doc !== undefined) await esegui(doc);
+  }, undefined);
 }
 
 /** Vero se il debug è partito. Il programma si ferma sui punti di interruzione; il debugger dipende dal compilatore usato. */

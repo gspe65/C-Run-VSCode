@@ -33,7 +33,7 @@ const { values: opzioni } = parseArgs({
 
 /** I denominatori, dichiarati prima della corsa: le chiamate a `prova` senza editor, e quelle in più con l'editor. */
 const PROVE_SENZA_EDITOR = 25;
-const PROVE_DELL_EDITOR = 32;
+const PROVE_DELL_EDITOR = 35;
 const TEST_ATTESI = 27;
 /** Le prove dell'editor che un sistema scrive nel rapporto senza contarle (limiti dichiarati nel README): su macOS il cursore
  *  nel terminale al secondo passo passo, su Linux la fine del passo passo nel terminale «Passo passo». */
@@ -360,6 +360,7 @@ async function nellEditor(eseguibile: string): Promise<void> {
   cpSync(join(RADICE, "prove", "casi", "ciao"), join(casi, "ciao"), { recursive: true });
   cpSync(join(RADICE, "prove", "casi", "leggi"), join(casi, "leggi"), { recursive: true });
   cpSync(join(RADICE, "prove", "casi", "avvisi"), join(casi, "avvisi"), { recursive: true });
+  cpSync(join(RADICE, "prove", "casi", "due"), join(casi, "due"), { recursive: true });
   mkdirSync(join(casi, "errore"));
   const righe = readFileSync(join(RADICE, "prove", "casi", "leggi", "leggi.c"), "utf8").split("\n");
   if (!righe[4]?.endsWith(");")) fermo(`la riga 5 di leggi.c non è quella attesa: ${righe[4]}`);
@@ -388,13 +389,15 @@ async function nellEditor(eseguibile: string): Promise<void> {
     barraConUnFile?: { voci: string[] };
     leggi?: { domandaVista: boolean; terminaleAttivo?: string; titoloAttivo?: string; testo?: string };
     errore?: { testo: string; problemi: { riga: number; gravita: number; fonte?: string; messaggio: string }[]; cursore: number | null; programmaNato: boolean };
-    passo?: Fermo & { terminale: string | null; fermoPrima: boolean; finito?: boolean; testo?: string; barra?: { voci: string[] }; barraDopo?: { voci: string[] }; lentiFermo?: number; lentiDopo?: number; icone?: { nome: string; icona: string | null }[] };
+    passo?: Fermo & { terminale: string | null; fermoPrima: boolean; finito?: boolean; testo?: string; barra?: { voci: string[] }; barraDopo?: { voci: string[] }; lentiFermo?: number; lentiDopo?: number; avvioInDebug?: { terminaliNuovi: number; sessioneAttiva: boolean; terminaleVivo: boolean }; icone?: { nome: string; icona: string | null }[] };
     inizio?: { sessione: boolean; testo?: string };
     senzaFermarti?: { sessione: boolean; fermo: boolean; testo?: string };
     lenti?: { titolo: string; comando: string; riga: number }[];
     dalMenu?: { avvioDellEditor: boolean; sessione: boolean; fermo: boolean; testo?: string };
     riuso?: Fermo & { controllo: boolean; sporco: boolean; nuovoTerminale: boolean };
     avvisi?: { testo: string };
+    dueFile?: { sporcoPrima: boolean; sporcoDopo: boolean; testo: string };
+    dueClic?: { terminali: number; testo: string };
     senzaNome?: { schema?: string; barra?: { voci: string[] } };
     pagina?: EsitiDellaPagina;
     versione?: string;
@@ -474,6 +477,10 @@ async function nellEditor(eseguibile: string): Promise<void> {
   );
   const avvisi = e.avvisi?.testo ?? "";
   prova("trenta avvisi del compilatore: il terminale li mostra e il programma parte", (avvisi.match(/warning:/g) ?? []).length === 30 && avvisi.includes("Partito nonostante gli avvisi") && avvisi.includes("(finito: uscita 0)"), avvisi.slice(-1500));
+  // Il compilatore legge il disco: utils.c, cambiato e non salvato, si salva con main.c. `sporcoPrima` è la premessa.
+  prova("due file: utils.c cambiato e non salvato, «Esegui» da main.c esegue ciò che si legge nell'editor", e.dueFile?.sporcoPrima === true && e.dueFile.sporcoDopo === false && e.dueFile.testo.includes("Il risultato e' 21"), JSON.stringify(e.dueFile));
+  prova("due clic insieme su «Esegui»: un avvio solo", e.dueClic?.terminali === 1 && e.dueClic.testo.includes("(finito: uscita 0)"), JSON.stringify(e.dueClic));
+  prova("durante la fermata «Esegui» non avvia un altro programma sopra", e.passo?.avvioInDebug?.terminaliNuovi === 0 && e.passo.avvioInDebug.sessioneAttiva && e.passo.avvioInDebug.terminaleVivo, JSON.stringify(e.passo?.avvioInDebug));
   // La premessa della prova del passo passo di nuovo: l'estensione rifà a ogni avvio il terminale del programma («Programma C»,
   // su Linux «Passo passo»): se non si apre, la prova non dice nulla, non si conta, e l'esito è FERMO.
   if (e.riuso?.nuovoTerminale !== true) premesseMancanti.push(`passo passo di nuovo: il terminale del programma non si è rifatto (${JSON.stringify(e.riuso)})`);
