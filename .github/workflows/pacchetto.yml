@@ -10,9 +10,6 @@
 #   nota della release dice che quel sistema non è stato provato e perché. Mai più di un sistema mancante: con `togli` insieme
 #   vince `togli`.
 #
-# Un difetto noto di un sistema sta in prove/conteggio.ts (NOTI), con le sole prove che può far fallire: lì, e non nel colore del
-# lavoro, si decide la release.
-#
 # I compilatori: su Windows clang e lldb-dap di llvm-mingw (scaricati con l'impronta da strumenti/strumenti.ts), make e gcc
 # di MSYS2 della macchina; su Ubuntu quelli del sistema più lldb; su macOS quelli di Xcode.
 
@@ -97,8 +94,6 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.costruzione.outputs.matrice) }}
     runs-on: ${{ matrix.os }}
-    # Il lavoro col difetto noto è rosso e non ferma la corsa: il rapporto lo giudica il conteggio, che ammette solo quelle prove.
-    continue-on-error: ${{ matrix.sistema == 'linux' }}
     defaults:
       run:
         shell: bash
