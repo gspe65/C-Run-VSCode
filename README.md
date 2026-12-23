@@ -1,3 +1,5 @@
+Lo sviluppo continua su [`gilan65/C-Run-VSCode`](https://github.com/gilan65/C-Run-VSCode).
+
 # C-Run-VSCode
 
 Un'estensione per VSCodium e Visual Studio Code che compila ed esegue il programma C del file aperto, coi due comandi sopra il codice: «Esegui» senza fermarsi, «Esegui con debug» che si ferma ai punti di interruzione.
